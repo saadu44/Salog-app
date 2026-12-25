@@ -1,5 +1,6 @@
 package com.example.ui.chat
 
+import com.example.util.tr
 import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
@@ -27,12 +28,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -71,7 +76,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val ChatBrand = com.example.ui.theme.ColorTheme.brand
+private val ChatBrand: Color get() = com.example.ui.theme.ColorTheme.brand
 
 enum class ChatFilterTab {
     ALL,
@@ -150,7 +155,7 @@ fun ChatScreen(
     }
 
     rowMenuFor?.let { c ->
-        val cName = c.getPeerDisplayName(myAuthUid).ifBlank { c.title }.ifBlank { "this chat" }
+        val cName = c.getPeerDisplayName(myAuthUid).ifBlank { c.title }.ifBlank { tr("This chat") }
         val peer = c.getPeerUserId(myAuthUid)
         val muted = ChatPrefsStore.isMuted(c.id)
         val scope = rememberCoroutineScope()
@@ -161,24 +166,24 @@ fun ChatScreen(
             text = {
                 Column {
                     TextButton(onClick = { ChatPrefsStore.setMuted(c.id, !muted); rowMenuFor = null }) {
-                        Text(if (muted) "Turn notifications on" else "Mute notifications")
+                        Text(if (muted) tr("Turn notifications on") else tr("Mute notifications"))
                     }
                     if (peer.isNotBlank() && peer != myAuthUid) TextButton(onClick = {
                         rowMenuFor = null
                         scope.launch {
-                            try { com.example.data.groups.BlockList.block(myAuthUid, peer); Toast.makeText(ctx2, "Blocked", Toast.LENGTH_SHORT).show() }
+                            try { com.example.data.groups.BlockList.block(myAuthUid, peer); Toast.makeText(ctx2, com.example.util.tr("Blocked"), Toast.LENGTH_SHORT).show() }
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Throwable) { Toast.makeText(ctx2, "Could not block. Check your connection.", Toast.LENGTH_SHORT).show() }
+                            catch (_: Throwable) { Toast.makeText(ctx2, com.example.util.tr("Could not block. Check your connection."), Toast.LENGTH_SHORT).show() }
                         }
-                    }) { Text("Block this person", color = MaterialTheme.colorScheme.error) }
+                    }) { Text(tr("Block this person"), color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { ChatPrefsStore.deleteChat(c.id, c.lastMessageTimestamp); rowMenuFor = null }) {
-                    Text("Delete chat", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(tr("Delete chat"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton(onClick = { rowMenuFor = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { rowMenuFor = null }) { Text(tr("Cancel")) } }
         )
     }
 
@@ -211,9 +216,9 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { showGroupsDirectory = false }) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = MaterialTheme.colorScheme.onSurface)
                 }
-                Text("Find or create a group", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(tr("Find or create a group"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             com.example.ui.groupspages.GroupsDirectory(
@@ -335,15 +340,17 @@ fun ChatScreen(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                // (25 Dec 2026) as the Store's pages: the heading on the grey page, the search box a white card, the
+                // kinds of chat as pills (the chosen one purple), and the chats themselves in one white card below
+                Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Chats",
-                                fontSize = 26.sp,
+                                text = tr("Chats"),
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -355,7 +362,7 @@ fun ChatScreen(
                             ) {
                                 Icon(
                                     if (selectedFilter == ChatFilterTab.GROUPS) Icons.Default.Add else Icons.Outlined.Edit,
-                                    contentDescription = if (selectedFilter == ChatFilterTab.GROUPS) "Find or create a group" else "New chat",
+                                    contentDescription = if (selectedFilter == ChatFilterTab.GROUPS) tr("Find or create a group") else tr("New chat"),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -365,30 +372,30 @@ fun ChatScreen(
                             onValueChange = { searchQuery = it },
                             placeholder = {
                                 Text(
-                                    when (selectedFilter) {
+                                    tr(when (selectedFilter) {
                                         ChatFilterTab.NEGOTIATIONS -> "Search deals"
                                         ChatFilterTab.GROUPS -> "Search your groups"
                                         else -> "Search chats"
-                                    },
+                                    }),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     fontSize = 14.sp
                                 )
                             },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = tr("Search"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, contentDescription = tr("Clear"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 }
                             },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.Transparent,
+                                focusedBorderColor = com.example.ui.theme.ColorTheme.brand.copy(alpha = 0.5f),
                                 unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
                             ),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(12.dp),
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(50.dp)
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
                         )
                         ChatTabs(
                             selected = selectedFilter,
@@ -401,8 +408,6 @@ fun ChatScreen(
                         )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
                 if ((selectedFilter == ChatFilterTab.ALL && !listSettled) || (selectedFilter == ChatFilterTab.GROUPS && !groupsEmitted)) {
                     Box(modifier = Modifier.fillMaxWidth().weight(1f))
                 } else if (entries.isEmpty() && !(selectedFilter == ChatFilterTab.NEGOTIATIONS && (closedDeals.isNotEmpty() || showClosedDeals))) {
@@ -414,47 +419,57 @@ fun ChatScreen(
                         ) {
                             Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = ChatBrand.copy(alpha = 0.6f), modifier = Modifier.size(52.dp))
                             if (searchQuery.isNotBlank()) {
-                                Text("Nothing found", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Try another name or word.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                Text(tr("Nothing found"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(tr("Try another name or word."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             } else if (selectedFilter == ChatFilterTab.NEGOTIATIONS) {
-                                Text("No deals yet", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("When you message a seller about an item, the deal appears here.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Text(tr("No deals yet"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(tr("When you message a seller about an item, the deal appears here."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             } else if (selectedFilter == ChatFilterTab.GROUPS) {
-                                Text("No groups yet", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Join or create a group to chat with many people at once.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Text(tr("No groups yet"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(tr("Join or create a group to chat with many people at once."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 Spacer(Modifier.height(4.dp))
                                 Button(onClick = { showGroupsDirectory = true }, colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary)) {
-                                    Text("Find or create a group", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                                    Text(tr("Find or create a group"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                                 }
                             } else {
-                                Text("No chats yet", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Start a conversation with a friend, a seller, or a page.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Text(tr("No chats yet"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(tr("Start a conversation with a friend, a seller, or a page."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 Spacer(Modifier.height(4.dp))
                                 Button(onClick = { showNewConversationDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary)) {
-                                    Text("New chat", color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
+                                    Text(tr("New chat"), color = com.example.ui.theme.ColorTheme.onPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp)) {
                         if (selectedFilter == ChatFilterTab.NEGOTIATIONS && showClosedDeals) {
                             item(key = "closed_back") {
                                 TextButton(onClick = { showClosedDeals = false }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                                    Text("← Back to deals", color = ChatBrand, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("← Back to deals"), color = ChatBrand, fontWeight = FontWeight.SemiBold)
                                 }
-                                Text("Closed deals. Messages are kept; open one to read it or bring it back.", fontSize = 12.sp,
+                                Text(tr("Closed deals. Messages are kept; open one to read it or bring it back."), fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                                if (entries.isEmpty()) Text("No closed deals.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                                if (entries.isEmpty()) Text(tr("No closed deals."), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                             }
                         }
-                        items(entries.distinctBy { it.key }, key = { it.key }) { entry ->
-                            // animateItem: when a new message moves a chat to the top, the rows slide smoothly instead of jumping
-                            Box(modifier = Modifier.animateItem()) {
+                        val rows = entries.distinctBy { it.key }
+                        itemsIndexed(rows, key = { _, e -> e.key }) { index, entry ->
+                            // animateItem: when a new message moves a chat to the top, the rows slide smoothly instead of jumping.
+                            // All the rows together make one white card on the grey page (rounded at its top and bottom).
+                            val last = index == rows.lastIndex
+                            val rowShape = when {
+                                rows.size == 1 -> RoundedCornerShape(16.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                last -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                                else -> androidx.compose.ui.graphics.RectangleShape
+                            }
+                            Box(modifier = Modifier.animateItem().padding(horizontal = 12.dp).clip(rowShape).background(MaterialTheme.colorScheme.surface)) {
                             when (entry) {
                                 is ListEntry.Conv -> ModernConversationRow(
                                     conversation = entry.c,
                                     myUid = myAuthUid,
+                                    showDivider = !last,
                                     unread = ChatReadStore.isUnread(entry.c, myAuthUid),
                                     onClick = {
                                         ChatReadStore.markOpened(entry.c.id, entry.c.lastMessageTimestamp)
@@ -483,7 +498,7 @@ fun ChatScreen(
                         if (selectedFilter == ChatFilterTab.NEGOTIATIONS && !showClosedDeals && closedDeals.isNotEmpty()) {
                             item(key = "closed_link") {
                                 TextButton(onClick = { showClosedDeals = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-                                    Text("Closed deals (${closedDeals.size})", color = ChatBrand, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("Closed deals (${closedDeals.size})"), color = ChatBrand, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -521,28 +536,37 @@ private fun ChatTabs(
     dealsCount: Int,
     onSelect: (ChatFilterTab) -> Unit
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         @Composable
         fun Tab(tab: ChatFilterTab, title: String, badge: Int) {
             val isSel = selected == tab
-            Column(
-                modifier = Modifier.weight(1f).clickable { onSelect(tab) },
-                horizontalAlignment = Alignment.CenterHorizontally
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (isSel) ChatBrand else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .selectable(selected = isSel, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onSelect(tab) })
             ) {
-                Row(modifier = Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.heightIn(min = 38.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        title,
+                        tr(title),
                         fontSize = 14.sp,
                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSel) ChatBrand else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (badge > 0) {
-                        Surface(color = ChatBrand, shape = CircleShape) {
-                            Text("$badge", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                        Surface(color = if (isSel) Color.White else ChatBrand, shape = CircleShape) {
+                            Text("$badge", color = if (isSel) ChatBrand else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                         }
                     }
                 }
-                Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(if (isSel) ChatBrand else Color.Transparent))
             }
         }
         Tab(ChatFilterTab.ALL, "All", unreadAll)
@@ -560,11 +584,11 @@ fun listTime(ms: Long): String {
         val sameYear = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)
         val dayDiff = now.get(java.util.Calendar.DAY_OF_YEAR) - then.get(java.util.Calendar.DAY_OF_YEAR)
         when {
-            sameYear && dayDiff == 0 -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
-            sameYear && dayDiff == 1 -> "Yesterday"
-            sameYear && dayDiff in 2..6 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(ms))
-            sameYear -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
-            else -> SimpleDateFormat("d/M/yy", Locale.getDefault()).format(Date(ms))
+            sameYear && dayDiff == 0 -> SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(ms))
+            sameYear && dayDiff == 1 -> tr("Yesterday")
+            sameYear && dayDiff in 2..6 -> SimpleDateFormat("EEE", com.example.util.appLocale()).format(Date(ms))
+            sameYear -> SimpleDateFormat("d MMM", com.example.util.appLocale()).format(Date(ms))
+            else -> SimpleDateFormat("d/M/yy", com.example.util.appLocale()).format(Date(ms))
         }
     } catch (_: Exception) { "" }
 }
@@ -576,9 +600,10 @@ fun ModernConversationRow(
     myUid: String,
     unread: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    showDivider: Boolean = true
 ) {
-    val name0 = remember(conversation, myUid) { conversation.getPeerDisplayName(myUid).ifBlank { conversation.title }.ifBlank { "Salog Member" } }
+    val name0 = remember(conversation, myUid) { conversation.getPeerDisplayName(myUid).ifBlank { conversation.title }.ifBlank { tr("Salog Member") } }
     val avatar0 = remember(conversation) { chatPeerAvatar(conversation) }
     val (name, avatar) = rememberRealPeer(conversation, myUid, name0, avatar0)
     Column(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
@@ -619,9 +644,9 @@ fun ModernConversationRow(
                 if (conversation.isDeal()) {
                     val price = conversation.negotiatedPricePi
                     val (text, color) = when {
-                        conversation.negotiationStatus == NegotiationStatus.OFFER_PENDING && price != null -> "Offer pending ₦${"%.2f".format(price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to AccentGold
-                        conversation.negotiationStatus == NegotiationStatus.ACCEPTED && price != null -> "Deal agreed ₦${"%.2f".format(price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}" to SalogGreen
-                        else -> (conversation.productTitle ?: "Marketplace item") to AccentGold
+                        conversation.negotiationStatus == NegotiationStatus.OFFER_PENDING && price != null -> tr("Offer pending ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}") to AccentGold
+                        conversation.negotiationStatus == NegotiationStatus.ACCEPTED && price != null -> tr("Deal agreed ₦${"%.2f".format(java.util.Locale.US, price)}${conversation.productTitle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}") to SalogGreen
+                        else -> (conversation.productTitle ?: tr("Marketplace item")) to AccentGold
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.LocalOffer, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
@@ -634,7 +659,7 @@ fun ModernConversationRow(
                         Icon(Icons.Default.Done, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp).padding(end = 3.dp))
                     }
                     Text(
-                        text = conversation.lastMessage.ifBlank { "Say hello" },
+                        text = if (conversation.lastMessage.isBlank()) tr("Say hello") else com.example.util.shownPreview(conversation.lastMessage),
                         fontSize = 14.sp,
                         color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
@@ -648,7 +673,7 @@ fun ModernConversationRow(
                 }
             }
         }
-        HorizontalDivider(modifier = Modifier.padding(start = 82.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        if (showDivider) HorizontalDivider(modifier = Modifier.padding(start = 82.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     }
 }
 
@@ -664,12 +689,12 @@ private fun replyPreview(m: ChatMessage): String = when {
 }
 
 private fun seenLabel(ms: Long): String = try {
-    val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
+    val time = SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(ms))
     val day = dayLabel(ms)
     when (day) {
-        "Today" -> "today at $time"
-        "Yesterday" -> "yesterday at $time"
-        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
+        "Today" -> tr("today at $time")
+        "Yesterday" -> tr("yesterday at $time")
+        else -> SimpleDateFormat("d MMM", com.example.util.appLocale()).format(Date(ms))
     }
 } catch (_: Exception) { "" }
 
@@ -689,8 +714,8 @@ private fun dayLabel(ms: Long): String = try {
     when {
         sameYear && diff == 0 -> "Today"
         wasYesterday -> "Yesterday"
-        sameYear -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(ms))
-        else -> SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(ms))
+        sameYear -> SimpleDateFormat("EEEE, d MMMM", com.example.util.appLocale()).format(Date(ms))
+        else -> SimpleDateFormat("d MMMM yyyy", com.example.util.appLocale()).format(Date(ms))
     }
 } catch (_: Exception) { "" }
 
@@ -728,7 +753,7 @@ fun ConversationDetailScreen(
             coroutineScope.launch {
                 val url = repository.getVoicePlaybackUrl(cleanConvId, msg.id)
                 if (url != null) { resolvedVoiceUrls[msg.id] = url; VoicePlayback.toggle(url) }
-                else android.widget.Toast.makeText(context, "Could not play the voice message.", android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(context, tr("Could not play the voice message."), android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -852,7 +877,7 @@ fun ConversationDetailScreen(
     var recSeconds by remember { mutableIntStateOf(0) }
     var videoUrl by remember { mutableStateOf<String?>(null) }
 
-    val peerName0 = remember(currentConv, myUserId) { currentConv.getPeerDisplayName(myUserId).ifBlank { currentConv.title }.ifBlank { "Salog Member" } }
+    val peerName0 = remember(currentConv, myUserId) { currentConv.getPeerDisplayName(myUserId).ifBlank { currentConv.title }.ifBlank { tr("Salog Member") } }
     val peerAvatar0 = remember(currentConv) { chatPeerAvatar(currentConv) }
     val (peerName, peerAvatar) = rememberRealPeer(currentConv, myUserId, peerName0, peerAvatar0)
     val isDeal = currentConv.id.startsWith("deal_")
@@ -952,7 +977,7 @@ fun ConversationDetailScreen(
                     throw e
                 } catch (e: Throwable) {
                     ImageUploader.deleteQuietly(repository, uploaded)
-                    Toast.makeText(context, (e.message ?: "Could not send the photo.").take(120), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, com.example.util.tr((e.message ?: "Could not send the photo.").take(120)), Toast.LENGTH_LONG).show()
                 } finally {
                     uploadStatus = ""
                 }
@@ -973,7 +998,7 @@ fun ConversationDetailScreen(
                     throw e
                 } catch (e: Throwable) {
                     ImageUploader.deleteQuietly(repository, uploaded)
-                    Toast.makeText(context, (e.message ?: "Could not send the video.").take(140), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, com.example.util.tr((e.message ?: "Could not send the video.").take(140)), Toast.LENGTH_LONG).show()
                 } finally {
                     uploadStatus = ""
                 }
@@ -984,10 +1009,10 @@ fun ConversationDetailScreen(
     fun startRecording() {
         VoicePlayback.stop()
         if (VoiceRecorder.start(context)) { recording = true; recSeconds = 0 }
-        else Toast.makeText(context, "Could not start the microphone.", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(context, tr("Could not start the microphone."), Toast.LENGTH_SHORT).show()
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else Toast.makeText(context, "Allow the microphone to send voice messages.", Toast.LENGTH_LONG).show()
+        if (granted) startRecording() else Toast.makeText(context, tr("Allow the microphone to send voice messages."), Toast.LENGTH_LONG).show()
     }
     fun tapMic() {
         val ok = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -996,7 +1021,7 @@ fun ConversationDetailScreen(
     fun sendVoice() {
         val rec = VoiceRecorder.stop()
         recording = false
-        if (rec == null) { Toast.makeText(context, "Hold on a little longer to record.", Toast.LENGTH_SHORT).show(); return }
+        if (rec == null) { Toast.makeText(context, tr("Hold on a little longer to record."), Toast.LENGTH_SHORT).show(); return }
         val (file, secs) = rec
         val quoted = replyingTo
         replyingTo = null
@@ -1016,7 +1041,7 @@ fun ConversationDetailScreen(
                 throw e
             } catch (e: Throwable) {
                 ImageUploader.deleteQuietly(repository, uploaded)
-                Toast.makeText(context, (e.message ?: "Could not send the voice message.").take(140), Toast.LENGTH_LONG).show()
+                Toast.makeText(context, com.example.util.tr((e.message ?: "Could not send the voice message.").take(140)), Toast.LENGTH_LONG).show()
             } finally {
                 uploadStatus = ""
             }
@@ -1034,7 +1059,7 @@ fun ConversationDetailScreen(
         val now = System.currentTimeMillis()
         val textToSend = raw.trim()
         if (textToSend.isBlank() || isSending || now - lastSendTimeMillis <= 600L) return
-        if (peerBlocked) { Toast.makeText(context, "You blocked this person. Unblock to send messages.", Toast.LENGTH_SHORT).show(); inputText = textToSend; return }
+        if (peerBlocked) { Toast.makeText(context, tr("You blocked this person. Unblock to send messages."), Toast.LENGTH_SHORT).show(); inputText = textToSend; return }
         lastSendTimeMillis = now
         isSending = true
         val quoted = replyingTo
@@ -1053,7 +1078,7 @@ fun ConversationDetailScreen(
             } catch (e: Exception) {
                 android.util.Log.e("ChatScreen", "Error sending message: ${e.message}")
                 if (inputText.isBlank()) inputText = textToSend   // give the words back so nothing typed is lost
-                Toast.makeText(context, "Message not sent. Check your connection.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Message not sent. Check your connection."), Toast.LENGTH_SHORT).show()
             } finally {
                 isSending = false
             }
@@ -1085,7 +1110,7 @@ fun ConversationDetailScreen(
                 if (peerBlocked) coroutineScope.launch {
                     try { com.example.data.groups.BlockList.unblock(myUserId, peerId) }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Throwable) { Toast.makeText(context, "Could not unblock. Check your connection.", Toast.LENGTH_SHORT).show() }
+                    catch (_: Throwable) { Toast.makeText(context, tr("Could not unblock. Check your connection."), Toast.LENGTH_SHORT).show() }
                 } else confirmBlockChat = true
             },
             onDeleteChat = { confirmDeleteChat = true }
@@ -1094,10 +1119,10 @@ fun ConversationDetailScreen(
         if (currentConv.negotiationStatus == NegotiationStatus.CLOSED && currentConv.id.startsWith("deal_")) {
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Deal closed${currentConv.productTitle?.let { ": $it" } ?: ""}", fontSize = 13.sp,
+                    Text(tr("Deal closed${currentConv.productTitle?.let { ": $it" } ?: ""}"), fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(onClick = { coroutineScope.launch { repository.reopenDeal(cleanConvId) } }) {
-                        Text("Reopen", color = ChatBrand, fontWeight = FontWeight.Bold)
+                        Text(tr("Reopen"), color = ChatBrand, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1156,7 +1181,7 @@ fun ConversationDetailScreen(
                         when (row) {
                             is ChatRow.Day -> Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                                    Text(row.label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                                    Text(tr(row.label), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                 }
                             }
                             is ChatRow.Msg -> {
@@ -1182,14 +1207,14 @@ fun ConversationDetailScreen(
                                             coroutineScope.launch {
                                                 try { repository.respondToPriceOffer(conversationId = cleanConvId, offerMessage = msg, accept = true) }
                                                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                                catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not answer the offer.", android.widget.Toast.LENGTH_LONG).show() }
+                                                catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not answer the offer."), android.widget.Toast.LENGTH_LONG).show() }
                                             }
                                         },
                                         onDeclineOffer = {
                                             coroutineScope.launch {
                                                 try { repository.respondToPriceOffer(conversationId = cleanConvId, offerMessage = msg, accept = false) }
                                                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                                catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not answer the offer.", android.widget.Toast.LENGTH_LONG).show() }
+                                                catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not answer the offer."), android.widget.Toast.LENGTH_LONG).show() }
                                             }
                                         },
                                         onCounterOffer = {
@@ -1214,7 +1239,7 @@ fun ConversationDetailScreen(
                         containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = ChatBrand,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                    ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Latest") }
+                    ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = tr("Latest")) }
                 }
             }
         }
@@ -1231,8 +1256,8 @@ fun ConversationDetailScreen(
                 items(listOf("Is this still available?", "What is your last price?", "Where can we meet?", "Can you deliver?")) { q ->
                     Surface(
                         shape = RoundedCornerShape(16.dp), color = ChatBrand.copy(alpha = 0.10f),
-                        modifier = Modifier.clickable { sendText(q) }
-                    ) { Text(q, color = ChatBrand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
+                        modifier = Modifier.clickable { sendText(tr(q)) }
+                    ) { Text(tr(q), color = ChatBrand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
                 }
             }
         }
@@ -1242,14 +1267,14 @@ fun ConversationDetailScreen(
                 modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("You blocked this person. Messages cannot be sent.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text(tr("You blocked this person. Messages cannot be sent."), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     coroutineScope.launch {
                         try { com.example.data.groups.BlockList.unblock(myUserId, peerId) }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (_: Throwable) { Toast.makeText(context, "Could not unblock. Check your connection.", Toast.LENGTH_SHORT).show() }
+                        catch (_: Throwable) { Toast.makeText(context, tr("Could not unblock. Check your connection."), Toast.LENGTH_SHORT).show() }
                     }
-                }) { Text("Unblock", color = ChatBrand, fontWeight = FontWeight.Bold) }
+                }) { Text(tr("Unblock"), color = ChatBrand, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -1259,7 +1284,7 @@ fun ConversationDetailScreen(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ChatBrand)
-                Text(uploadStatus, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(uploadStatus), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -1278,10 +1303,10 @@ fun ConversationDetailScreen(
                         Box(modifier = Modifier.width(3.dp).height(34.dp).background(ChatBrand, RoundedCornerShape(2.dp)))
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(if (r.senderId == myUserId) "You" else peerName, color = ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                            Text(replyPreview(r), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (r.senderId == myUserId) tr("You") else peerName, color = ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            Text(replyPreview(r).let { if (it == "Message") tr(it) else com.example.util.shownPreview(it) }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { replyingTo = null }) { Icon(Icons.Default.Close, contentDescription = "Cancel reply", modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { replyingTo = null }) { Icon(Icons.Default.Close, contentDescription = tr("Cancel reply"), modifier = Modifier.size(18.dp)) }
                     }
                 }
                 if (showAttachmentMenu) {
@@ -1310,19 +1335,19 @@ fun ConversationDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { VoiceRecorder.cancel(); recording = false }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Cancel recording", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Default.Delete, contentDescription = tr("Cancel recording"), tint = MaterialTheme.colorScheme.error)
                         }
                         Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE11D48)))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Recording  ${recSeconds / 60}:${"%02d".format(recSeconds % 60)}",
+                            tr("Recording  ${recSeconds / 60}:${"%02d".format(java.util.Locale.US, recSeconds % 60)}"),
                             color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(
                             onClick = { sendVoice() },
                             modifier = Modifier.background(ChatBrand, CircleShape)
-                        ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice", tint = Color.White, modifier = Modifier.size(19.dp)) }
+                        ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send voice"), tint = Color.White, modifier = Modifier.size(19.dp)) }
                     }
                 } else {
                 Row(
@@ -1333,7 +1358,7 @@ fun ConversationDetailScreen(
                     IconButton(onClick = { showAttachmentMenu = !showAttachmentMenu }) {
                         Icon(
                             imageVector = if (showAttachmentMenu) Icons.Default.Close else Icons.Default.AddCircleOutline,
-                            contentDescription = "Attach", tint = ChatBrand
+                            contentDescription = tr("Attach"), tint = ChatBrand
                         )
                     }
 
@@ -1347,7 +1372,7 @@ fun ConversationDetailScreen(
                                 coroutineScope.launch { ChatPresence.setTyping(cleanConvId, myUserId, true) }
                             }
                         },
-                        placeholder = { Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 15.sp) },
+                        placeholder = { Text(tr("Message"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 15.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color.Transparent,
                             unfocusedBorderColor = Color.Transparent,
@@ -1374,7 +1399,7 @@ fun ConversationDetailScreen(
                     ) {
                         Icon(
                             imageVector = if (showMic) Icons.Default.Mic else Icons.AutoMirrored.Filled.Send,
-                            contentDescription = if (showMic) "Record voice message" else "Send",
+                            contentDescription = if (showMic) tr("Record voice message") else tr("Send"),
                             tint = Color.White, modifier = Modifier.size(19.dp)
                         )
                     }
@@ -1446,7 +1471,7 @@ private fun ChatDetailHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = MaterialTheme.colorScheme.onSurface)
             }
             ChatAvatar(peerAvatar, peerName, 42.dp)
             Spacer(Modifier.width(10.dp))
@@ -1462,7 +1487,7 @@ private fun ChatDetailHeader(
                 }
                 if (sub.isNotBlank()) {
                     Text(
-                        text = sub,
+                        text = tr(sub),
                         color = if (peerIsTyping || peerOnline) SalogGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp, fontWeight = if (peerIsTyping) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -1471,21 +1496,21 @@ private fun ChatDetailHeader(
             }
             Box {
                 IconButton(onClick = { headerMenu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Default.MoreVert, contentDescription = tr("More"), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 DropdownMenu(expanded = headerMenu, onDismissRequest = { headerMenu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (chatMuted) "Turn notifications on" else "Mute notifications") },
+                        text = { Text(if (chatMuted) tr("Turn notifications on") else tr("Mute notifications")) },
                         leadingIcon = { Icon(if (chatMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, contentDescription = null) },
                         onClick = { headerMenu = false; onToggleMute() }
                     )
                     if (canBlockPeer) DropdownMenuItem(
-                        text = { Text(if (peerBlocked) "Unblock" else "Block this person") },
+                        text = { Text(if (peerBlocked) tr("Unblock") else tr("Block this person")) },
                         leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
                         onClick = { headerMenu = false; onBlockToggle() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete chat", color = MaterialTheme.colorScheme.error) },
+                        text = { Text(tr("Delete chat"), color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = { headerMenu = false; onDeleteChat() }
                     )
@@ -1530,32 +1555,32 @@ private fun ChatDetailDialogs(
     if (confirmDeleteChat) {
         AlertDialog(
             onDismissRequest = onDismissConfirmDeleteChat,
-            title = { Text("Delete this chat?") },
-            text = { Text("It is removed from your list. The other person keeps their copy. It comes back if they send you a new message.") },
+            title = { Text(tr("Delete this chat?")) },
+            text = { Text(tr("It is removed from your list. The other person keeps their copy. It comes back if they send you a new message.")) },
             confirmButton = {
                 TextButton(onClick = { onDismissConfirmDeleteChat(); ChatPrefsStore.deleteChat(cleanConvId); onBack() }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(tr("Delete"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton(onClick = onDismissConfirmDeleteChat) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissConfirmDeleteChat) { Text(tr("Cancel")) } }
         )
     }
     if (confirmBlockChat) {
         AlertDialog(
             onDismissRequest = onDismissConfirmBlockChat,
-            title = { Text("Block ${peerName}?") },
-            text = { Text("You will not get their notifications and this chat leaves your list. You can unblock them later.") },
+            title = { Text(tr("Block ${peerName}?")) },
+            text = { Text(tr("You will not get their notifications and this chat leaves your list. You can unblock them later.")) },
             confirmButton = {
                 TextButton(onClick = {
                     onDismissConfirmBlockChat()
                     coroutineScope.launch {
                         try { com.example.data.groups.BlockList.block(myUserId, peerId); onBack() }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (_: Throwable) { Toast.makeText(context, "Could not block. Check your connection.", Toast.LENGTH_SHORT).show() }
+                        catch (_: Throwable) { Toast.makeText(context, tr("Could not block. Check your connection."), Toast.LENGTH_SHORT).show() }
                     }
-                }) { Text("Block", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+                }) { Text(tr("Block"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = onDismissConfirmBlockChat) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissConfirmBlockChat) { Text(tr("Cancel")) } }
         )
     }
 
@@ -1567,19 +1592,19 @@ private fun ChatDetailDialogs(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = onDismissDeleteTarget,
-            title = { Text("Delete this message?") },
-            text = { Text("It will disappear for both of you.") },
+            title = { Text(tr("Delete this message?")) },
+            text = { Text(tr("It will disappear for both of you.")) },
             confirmButton = {
                 TextButton(onClick = {
                     onDismissDeleteTarget()
                     coroutineScope.launch {
                         try { repository.deleteChatMessage(cleanConvId, target) }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Throwable) { Toast.makeText(context, "Could not delete. Check your connection.", Toast.LENGTH_SHORT).show() }
+                        catch (e: Throwable) { Toast.makeText(context, tr("Could not delete. Check your connection."), Toast.LENGTH_SHORT).show() }
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr("Delete"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = onDismissDeleteTarget) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissDeleteTarget) { Text(tr("Cancel")) } }
         )
     }
 
@@ -1588,7 +1613,7 @@ private fun ChatDetailDialogs(
     reportTarget?.let { target ->
         AlertDialog(
             onDismissRequest = onDismissReportTarget,
-            title = { Text("Why are you reporting this?") },
+            title = { Text(tr("Why are you reporting this?")) },
             text = {
                 Column {
                     listOf("Spam", "Harassment or hate", "Nudity or sexual content", "Scam or fraud", "Violence or danger", "Something else").forEach { r ->
@@ -1611,42 +1636,42 @@ private fun ChatDetailDialogs(
                                     } catch (e: Throwable) {
                                         false
                                     }
-                                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your connection.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, if (ok) tr("Thank you. Our team will review it.") else tr("Could not send the report. Check your connection."), Toast.LENGTH_LONG).show()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(r, modifier = Modifier.fillMaxWidth()) }
+                        ) { Text(tr(r), modifier = Modifier.fillMaxWidth()) }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismissReportTarget) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissReportTarget) { Text(tr("Cancel")) } }
         )
     }
 
     if (showWithdrawDialog) {
         AlertDialog(
             onDismissRequest = onDismissWithdraw,
-            title = { Text("Cancel the agreed price?") },
-            text = { Text("The agreed price stops applying at once and the other person is told. The chat stays open, and a new offer can be made.") },
+            title = { Text(tr("Cancel the agreed price?")) },
+            text = { Text(tr("The agreed price stops applying at once and the other person is told. The chat stays open, and a new offer can be made.")) },
             confirmButton = {
                 TextButton(onClick = {
                     onDismissWithdraw()
                     coroutineScope.launch {
                         try { repository.withdrawAgreedPrice(cleanConvId) }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not cancel the price. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not cancel the price. Try again."), android.widget.Toast.LENGTH_LONG).show() }
                     }
-                }) { Text("Cancel price", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr("Cancel price"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = onDismissWithdraw) { Text("Keep") } }
+            dismissButton = { TextButton(onClick = onDismissWithdraw) { Text(tr("Keep")) } }
         )
     }
 
     if (showCloseDealDialog) {
         AlertDialog(
             onDismissRequest = onDismissCloseDeal,
-            title = { Text("Close this deal?") },
+            title = { Text(tr("Close this deal?")) },
             text = {
                 Text(
                     if (currentConv.negotiationStatus == NegotiationStatus.ACCEPTED)
@@ -1663,11 +1688,11 @@ private fun ChatDetailDialogs(
                             if (currentConv.negotiationStatus == NegotiationStatus.ACCEPTED) repository.withdrawAgreedPrice(cleanConvId)
                             repository.endDeal(cleanConvId)
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "Could not close the deal. Try again.", android.widget.Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { android.widget.Toast.makeText(context, com.example.util.tr(e.message ?: "Could not close the deal. Try again."), android.widget.Toast.LENGTH_LONG).show() }
                     }
-                }) { Text("Close deal") }
+                }) { Text(tr("Close deal")) }
             },
-            dismissButton = { TextButton(onClick = onDismissCloseDeal) { Text("Keep") } }
+            dismissButton = { TextButton(onClick = onDismissCloseDeal) { Text(tr("Keep")) } }
         )
     }
 
@@ -1678,7 +1703,7 @@ private fun ChatDetailDialogs(
             val pid = conversation.relatedProductId.orEmpty()
             livePrice = (if (pid.isBlank()) null else try { repository.getProductById(pid).first()?.priceNgn } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null })
                 ?: conversation.productPricePi
-            if (livePrice == null) { onDismissMakeOffer(); android.widget.Toast.makeText(context, "Could not load the item price. Try again.", android.widget.Toast.LENGTH_SHORT).show() }
+            if (livePrice == null) { onDismissMakeOffer(); android.widget.Toast.makeText(context, tr("Could not load the item price. Try again."), android.widget.Toast.LENGTH_SHORT).show() }
         }
         val originalPrice = livePrice
         if (originalPrice != null) MakeOfferDialog(
@@ -1698,7 +1723,7 @@ private fun ChatDetailDialogs(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        android.widget.Toast.makeText(context, "The offer was not sent. Check your internet and try again.", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(context, tr("The offer was not sent. Check your internet and try again."), android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -1749,7 +1774,7 @@ fun ProductInquiryBanner(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = conversation.productTitle ?: "Marketplace Item",
+                    text = conversation.productTitle ?: tr("Marketplace Item"),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
@@ -1758,7 +1783,7 @@ fun ProductInquiryBanner(
                 )
                 if (conversation.productPricePi != null) {
                     Text(
-                        text = "List: ₦${"%.2f".format(conversation.productPricePi)}",
+                        text = tr("List: ₦${"%.2f".format(java.util.Locale.US, conversation.productPricePi)}"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.5.sp
                     )
@@ -1772,10 +1797,10 @@ fun ProductInquiryBanner(
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("Checkout", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(tr("Checkout"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
                 TextButton(onClick = onWithdrawPrice, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("Cancel price", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(tr("Cancel price"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             } else if (!iAmSeller && conversation.id.startsWith("deal_")) {   // prices are only honoured in a per-product deal chat
                 OutlinedButton(
@@ -1784,11 +1809,11 @@ fun ProductInquiryBanner(
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("Make Offer", color = AccentGold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Make Offer"), color = AccentGold, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
             IconButton(onClick = onCloseDeal, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Close deal", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Close, contentDescription = tr("Close deal"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -1871,7 +1896,7 @@ fun MessageBubble(
                     Icon(Icons.Default.Storefront, contentDescription = null, tint = com.example.ui.theme.ColorTheme.textMuted, modifier = Modifier.size(12.dp))
                 }
                 Text(
-                    "via ${message.senderPageName.ifBlank { "Page" }}",
+                    tr("via ${message.senderPageName.ifBlank { "Page" }}"),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = com.example.ui.theme.ColorTheme.textMuted
@@ -1903,7 +1928,7 @@ fun MessageBubble(
                             canCheckout = canCheckout
                         )
                     } else if (deleted) {
-                        Text("🚫 This message was deleted", color = metaColor, fontSize = 14.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                        Text(tr("🚫 This message was deleted"), color = metaColor, fontSize = 14.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                     } else {
                         if (message.replyToId.isNotBlank() || message.replyToText.isNotBlank()) {
                             Row(
@@ -1916,8 +1941,8 @@ fun MessageBubble(
                             ) {
                                 Box(modifier = Modifier.width(3.dp).fillMaxHeight().background(if (mineStyle) Color.White else ChatBrand))
                                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                    Text(message.replyToName.ifBlank { "Message" }, color = if (mineStyle) Color.White else ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                                    Text(message.replyToText, color = textColor.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(message.replyToName.ifBlank { tr("Message") }, color = if (mineStyle) Color.White else ChatBrand, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                    Text(com.example.util.shownPreview(message.replyToText), color = textColor.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -1935,7 +1960,7 @@ fun MessageBubble(
                         if (hasImage) {
                             AsyncImage(
                                 model = message.mediaUrl,
-                                contentDescription = "Photo",
+                                contentDescription = tr("Photo"),
                                 modifier = Modifier
                                     .width(240.dp)
                                     .aspectRatio(imageRatio(message.mediaUrl))
@@ -1953,7 +1978,7 @@ fun MessageBubble(
                     }
 
                     val time = remember(message.timestamp) {
-                        try { SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp)) } catch (e: Exception) { "" }
+                        try { SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(message.timestamp)) } catch (e: Exception) { "" }
                     }
                     Row(modifier = Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(text = time, color = if (isOffer) com.example.ui.theme.ColorTheme.textMuted else metaColor, fontSize = 10.5.sp)
@@ -1961,7 +1986,7 @@ fun MessageBubble(
                             Spacer(Modifier.width(3.dp))
                             Icon(
                                 imageVector = if (message.isRead) Icons.Default.DoneAll else Icons.Default.Done,
-                                contentDescription = if (message.isRead) "Seen" else "Sent",
+                                contentDescription = if (message.isRead) tr("Seen") else tr("Sent"),
                                 tint = if (message.isRead) Color(0xFF38BDF8) else if (isOffer) com.example.ui.theme.ColorTheme.textMuted else metaColor,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -1971,28 +1996,28 @@ fun MessageBubble(
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
-                    text = { Text("Reply") },
-                    leadingIcon = { Icon(Icons.Default.Reply, contentDescription = null) },
+                    text = { Text(tr("Reply")) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
                     onClick = { menu = false; onReply() }
                 )
                 if (bodyText.isNotBlank()) DropdownMenuItem(
-                    text = { Text("Copy") },
+                    text = { Text(tr("Copy")) },
                     leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
                     onClick = {
                         menu = false
                         val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("message", bodyText))
-                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Copied"), Toast.LENGTH_SHORT).show()
                     }
                 )
                 if (canDelete && !isOffer) DropdownMenuItem(
-                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(tr("Delete"), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                     onClick = { menu = false; onDelete() }
                 )
                 // Reporting your own message makes no sense - only offered for the other person's/team's messages.
                 if (!isFromMe && !deleted) DropdownMenuItem(
-                    text = { Text("Report") },
+                    text = { Text(tr("Report")) },
                     leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
                     onClick = { menu = false; onReport() }
                 )
@@ -2023,9 +2048,9 @@ fun PriceOfferCard(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.LocalOffer, contentDescription = null, tint = ChatBrand, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (isFromMe) "Your offer" else "Price offer", color = com.example.ui.theme.ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(if (isFromMe) tr("Your offer") else tr("Price offer"), color = com.example.ui.theme.ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Surface(shape = RoundedCornerShape(10.dp), color = chipBg) {
-                Text(label, color = chipFg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                Text(tr(label), color = chipFg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
             }
         }
 
@@ -2036,7 +2061,7 @@ fun PriceOfferCard(
             fontWeight = FontWeight.ExtraBold
         )
         if (message.originalPricePi > 0.0 && message.originalPricePi != message.offerPricePi) {
-            Text("Listed at ${com.example.util.CurrencyUtils.formatNgn(message.originalPricePi)}", color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
+            Text(tr("Listed at ${com.example.util.CurrencyUtils.formatNgn(message.originalPricePi)}"), color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
         }
 
         when {
@@ -2045,24 +2070,24 @@ fun PriceOfferCard(
                     Button(
                         onClick = onAccept, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = SalogGreen), contentPadding = PaddingValues(vertical = 8.dp)
-                    ) { Text("Accept", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+                    ) { Text(tr("Accept"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White) }
                     OutlinedButton(
                         onClick = onDecline, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(vertical = 8.dp)
-                    ) { Text("Decline", fontSize = 13.sp) }
+                    ) { Text(tr("Decline"), fontSize = 13.sp) }
                 }
                 TextButton(onClick = onCounter, modifier = Modifier.fillMaxWidth()) {
-                    Text("Counter with another price", color = ChatBrand, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(tr("Counter with another price"), color = ChatBrand, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
             status == "PENDING" && isFromMe -> {
-                Text("Waiting for their answer…", color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
+                Text(tr("Waiting for their answer…"), color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
             }
             status == "ACCEPTED" && canCheckout -> {   // only the BUYER pays, whoever wrote the price
                 Button(
                     onClick = onCheckout, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ChatBrand), contentPadding = PaddingValues(vertical = 8.dp)
-                ) { Text("Continue to checkout", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+                ) { Text(tr("Continue to checkout"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White) }
             }
         }
     }
@@ -2092,20 +2117,20 @@ fun MakeOfferDialog(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(text = "Propose Offer", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = tr("Propose Offer"), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
 
                 OutlinedTextField(
                     value = offerPriceText,
                     onValueChange = { offerPriceText = it },
-                    label = { Text("Offer amount (₦)") },
+                    label = { Text(tr("Offer amount (₦)")) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     isError = offerPriceText.isNotBlank() && !offerOk(offerPriceText.toDoubleOrNull(), originalPricePi),
-                    supportingText = { Text("Listed price: ${com.example.util.CurrencyUtils.formatNgn(originalPricePi)}. An offer must be above ₦0 and not above the listed price.") }
+                    supportingText = { Text(tr("Listed price: ${com.example.util.CurrencyUtils.formatNgn(originalPricePi)}. An offer must be above ₦0 and not above the listed price.")) }
                 )
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(tr("Cancel")) }
                     Button(
                         onClick = {
                             offerPriceText.toDoubleOrNull()?.takeIf { offerOk(it, originalPricePi) }?.let { onSubmitOffer(it, "") }
@@ -2113,7 +2138,7 @@ fun MakeOfferDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = AccentGold),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Send Offer", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(tr("Send Offer"), color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -2128,7 +2153,7 @@ fun AttachmentOption(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
             Icon(imageVector = icon, contentDescription = label, tint = ChatBrand)
         }
         Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = tr(label), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -2172,13 +2197,13 @@ fun NewChatUserPickerDialog(
                 ) {
                     Column {
                         Text(
-                            text = "New Conversation",
+                            text = tr("New Conversation"),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Find & chat with verified Members",
+                            text = tr("Find & chat with verified Members"),
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2186,7 +2211,7 @@ fun NewChatUserPickerDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = tr("Close"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -2197,7 +2222,7 @@ fun NewChatUserPickerDialog(
                     onValueChange = { searchQuery = it },
                     placeholder = {
                         Text(
-                            "Search Members by name or @username...",
+                            tr("Search Members by name or @username..."),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -2205,14 +2230,14 @@ fun NewChatUserPickerDialog(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
+                            contentDescription = tr("Search"),
                             tint = ChatBrand
                         )
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear")
+                                Icon(imageVector = Icons.Default.Clear, contentDescription = tr("Clear"))
                             }
                         }
                     },
@@ -2248,7 +2273,7 @@ fun NewChatUserPickerDialog(
                                 modifier = Modifier.size(42.dp)
                             )
                             Text(
-                                text = "No registered Members found",
+                                text = tr("No registered Members found"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
@@ -2309,7 +2334,7 @@ fun NewChatUserPickerDialog(
                                             if (user.isVerified) {
                                                 Icon(
                                                     imageVector = Icons.Default.Verified,
-                                                    contentDescription = "Verified",
+                                                    contentDescription = tr("Verified"),
                                                     tint = Color(0xFF0284C7),
                                                     modifier = Modifier.size(14.dp)
                                                 )
@@ -2337,7 +2362,7 @@ fun NewChatUserPickerDialog(
                                         colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                     ) {
-                                        Text("Chat", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(tr("Chat"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -2350,7 +2375,7 @@ fun NewChatUserPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Close")
+                    Text(tr("Close"))
                 }
             }
         }
@@ -2380,7 +2405,7 @@ fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color, onTo
             contentAlignment = Alignment.Center
         ) {
             if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = textColor)
-            else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (playing) "Pause" else "Play", tint = if (mine) Color.White else ChatBrand)
+            else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (playing) tr("Pause") else tr("Play"), tint = if (mine) Color.White else ChatBrand)
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -2391,7 +2416,7 @@ fun VoiceBubble(url: String, seconds: Int, mine: Boolean, textColor: Color, onTo
                 trackColor = textColor.copy(alpha = 0.22f)
             )
             Spacer(Modifier.height(4.dp))
-            Text("${shownSec / 60}:${"%02d".format(shownSec % 60)}", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp)
+            Text("${shownSec / 60}:${"%02d".format(java.util.Locale.US, shownSec % 60)}", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp)
         }
     }
 }
@@ -2408,9 +2433,9 @@ fun ChatVideoThumb(url: String, onClick: () -> Unit) {
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        if (poster != null) androidx.compose.foundation.Image(bitmap = poster.asImageBitmap(), contentDescription = "Video", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (poster != null) androidx.compose.foundation.Image(bitmap = poster.asImageBitmap(), contentDescription = tr("Video"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.6f), border = androidx.compose.foundation.BorderStroke(2.dp, Color.White), modifier = Modifier.size(50.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(30.dp)) }
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, contentDescription = tr("Play"), tint = Color.White, modifier = Modifier.size(30.dp)) }
         }
     }
 }
@@ -2427,7 +2452,7 @@ fun ChatVideoDialog(url: String, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxSize()
             )
             IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)).padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = Color.White)
             }
         }
     }
@@ -2464,10 +2489,10 @@ private fun GroupChatRow(
     // rememberAuthorName elsewhere; this list-row preview was the one place still left stale.
     val lastSenderNameLive = com.example.ui.components.rememberAuthorName(last?.senderId.orEmpty(), last?.senderName.orEmpty())
     val preview = when {
-        last == null -> "No messages yet"
+        last == null -> tr("No messages yet")
         else -> {
-            val who = if (last.senderId == myUid) "You" else lastSenderNameLive.substringBefore(' ').ifBlank { "Someone" }
-            val what = if (last.text.isNotBlank()) last.text else if (last.mediaUrl.isNotBlank()) "📷 Photo" else ""
+            val who = if (last.senderId == myUid) tr("You") else lastSenderNameLive.substringBefore(' ').ifBlank { tr("Someone") }
+            val what = if (last.text.isNotBlank()) last.text else if (last.mediaUrl.isNotBlank()) tr("📷 Photo") else ""
             "$who: $what"
         }
     }

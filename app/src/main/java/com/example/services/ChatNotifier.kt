@@ -26,8 +26,8 @@ object ChatNotifier {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Chat messages", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "New messages from people and sellers"
+                NotificationChannel(CHANNEL_ID, com.example.util.tr("Chat messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = com.example.util.tr("New messages from people and sellers")
                     setShowBadge(true)
                 }
             )
@@ -44,7 +44,7 @@ object ChatNotifier {
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_salog)
             .setColor(0xFF7C3AED.toInt())
-            .setContentTitle(title.ifBlank { "New message" })
+            .setContentTitle(title.ifBlank { com.example.util.tr("New message") })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

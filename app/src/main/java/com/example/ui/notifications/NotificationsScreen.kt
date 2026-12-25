@@ -1,5 +1,6 @@
 package com.example.ui.notifications
 
+import com.example.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -88,7 +92,7 @@ fun NotificationsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Notifications (${allNotifications.count { !it.isRead }} new)",
+                        text = tr("Notifications (${allNotifications.count { !it.isRead }} new)"),
                         color = ColorTheme.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
@@ -98,7 +102,7 @@ fun NotificationsScreen(
                         onClick = { coroutineScope.launch { repository.markAllNotificationsAsRead() } },
                         modifier = Modifier.testTag("btn_mark_all_read")
                     ) {
-                        Text("Mark all as read", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Mark all as read"), color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -121,7 +125,7 @@ fun NotificationsScreen(
                             modifier = Modifier.clickable { selectedFilter = filter }
                         ) {
                             Text(
-                                text = filter,
+                                text = tr(filter),
                                 color = if (isSelected) Color.White else ColorTheme.textSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -135,7 +139,7 @@ fun NotificationsScreen(
             if (filteredNotifications.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text(text = "No notifications in this category.", color = SalogTextSecondary, fontSize = 14.sp)
+                        Text(text = tr("No notifications in this category."), color = SalogTextSecondary, fontSize = 14.sp)
                     }
                 }
             } else {
@@ -176,11 +180,11 @@ fun NotificationCard(
     val (icon: ImageVector, iconBg: Color, iconTint: Color) = when (notification.type) {
         NotificationType.LIKE -> Triple(Icons.Default.Favorite, SalogPink.copy(alpha = 0.2f), SalogPink)
         NotificationType.COMMENT -> Triple(Icons.Default.ChatBubble, brand.copy(alpha = 0.12f), brand)
-        NotificationType.REPLY -> Triple(Icons.Default.Reply, brand.copy(alpha = 0.12f), brand)
-        NotificationType.MESSAGE -> Triple(Icons.Default.Chat, brand.copy(alpha = 0.12f), brand)
+        NotificationType.REPLY -> Triple(Icons.AutoMirrored.Filled.Reply, brand.copy(alpha = 0.12f), brand)
+        NotificationType.MESSAGE -> Triple(Icons.AutoMirrored.Filled.Chat, brand.copy(alpha = 0.12f), brand)
         NotificationType.PRICE_OFFER -> Triple(Icons.Default.LocalOffer, brand.copy(alpha = 0.12f), brand)
         NotificationType.FOLLOW -> Triple(Icons.Default.PersonAdd, SalogCyan.copy(alpha = 0.2f), SalogCyan)
-        NotificationType.ORDER_NEW, NotificationType.ORDER_ACCEPTED -> Triple(Icons.Default.ReceiptLong, brand.copy(alpha = 0.12f), brand)
+        NotificationType.ORDER_NEW, NotificationType.ORDER_ACCEPTED -> Triple(Icons.AutoMirrored.Filled.ReceiptLong, brand.copy(alpha = 0.12f), brand)
         NotificationType.ORDER_SHIPPED -> Triple(Icons.Default.LocalShipping, SalogCyan.copy(alpha = 0.2f), SalogCyan)
         NotificationType.ORDER_COMPLETED, NotificationType.ESCROW_RELEASED -> Triple(Icons.Default.CheckCircle, SalogGreen.copy(alpha = 0.2f), SalogGreen)
         NotificationType.ORDER_CANCELLED -> Triple(Icons.Default.Cancel, SalogRed.copy(alpha = 0.2f), SalogRed)
@@ -230,7 +234,7 @@ fun NotificationCard(
                 ) {
                     // the title takes the room that is left, so the "new" dot keeps its place even when the title wraps
                     Text(
-                        text = notification.title,
+                        text = com.example.util.ServerWords.title(notification.title, notification.type, notification.relatedId),
                         color = ColorTheme.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -248,7 +252,7 @@ fun NotificationCard(
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = notification.message,
+                    text = com.example.util.ServerWords.text(notification.title, notification.message, notification.type, notification.relatedId),
                     color = ColorTheme.textSecondary,
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp

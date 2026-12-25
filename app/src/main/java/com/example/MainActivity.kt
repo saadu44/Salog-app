@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
                 window.decorView.post {
                     try {
                         android.app.AlertDialog.Builder(this)
-                            .setTitle("Salog stopped last time")
+                            .setTitle(com.example.util.tr("Salog stopped last time"))
                             .setMessage(lastCrash.take(1800))
                             .setPositiveButton("OK", null)
                             .show()
@@ -120,8 +120,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // light, dark or as the phone is set: the person's own choice in Settings (25 Dec 2026)
+        com.example.ui.theme.SalogLook.load(this)
+        // the phone's language unless another is chosen (Salog's Settings, or the phone's Settings > Apps > Salog)
+        com.example.util.SalogLanguage.sync(this)
+
         setContent {
-            var isDarkMode by remember { mutableStateOf(false) }
+            val isDarkMode = com.example.ui.theme.SalogLook.dark()
+            // Arabic is read from right to left: the screens are laid out so (as the Store's)
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (com.salog.store.T.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
+            ) {
             SalogTheme(darkTheme = isDarkMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -138,12 +148,24 @@ class MainActivity : ComponentActivity() {
                             initialChatConversationId = initialChatId,
                             initialProductId = initialProductId,
                             initialPageId = initialPageId,
-                            onToggleTheme = { isDarkMode = !isDarkMode }
+                            onToggleTheme = {
+                                com.example.ui.theme.SalogLook.choose(
+                                    this@MainActivity,
+                                    if (com.example.ui.theme.SalogLook.mode == com.example.ui.theme.SalogLook.DARK) com.example.ui.theme.SalogLook.LIGHT else com.example.ui.theme.SalogLook.DARK
+                                )
+                            }
                         )
                     }
                 }
             }
+            }
         }
+    }
+
+    // the phone's settings changed while the app was open - its language for Salog among them (Android 13+): follow it
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        try { com.example.util.SalogLanguage.sync(this) } catch (_: Throwable) { }
     }
 
     override fun onNewIntent(intent: Intent) {

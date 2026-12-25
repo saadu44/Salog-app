@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -83,27 +84,27 @@ fun GiglStationPickerDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isConfirming) onDismiss() },
-        title = { Text(title) },
+        title = { Text(tr(title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(description), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
                     isLoadingStations -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ColorTheme.primary)
-                        Text("Loading courier branches…", color = ColorTheme.textMuted, fontSize = 12.sp)
+                        Text(tr("Loading courier branches…"), color = ColorTheme.textMuted, fontSize = 12.sp)
                     }
-                    loadError != null -> Text(text = loadError ?: "", color = ColorTheme.error, fontSize = 12.sp)
-                    statesAvailable.isEmpty() -> Text("No branches were returned. Please try again shortly.", color = ColorTheme.textMuted, fontSize = 12.sp)
+                    loadError != null -> Text(text = tr(loadError ?: ""), color = ColorTheme.error, fontSize = 12.sp)
+                    statesAvailable.isEmpty() -> Text(tr("No branches were returned. Please try again shortly."), color = ColorTheme.textMuted, fontSize = 12.sp)
                     else -> {
                         Box {
                             OutlinedTextField(
-                                value = selectedState,
+                                value = if (selectedState == GIGL_OTHER_BRANCHES_LABEL) tr(selectedState) else selectedState,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("State") },
+                                label = { Text(tr("State")) },
                                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
@@ -112,7 +113,7 @@ fun GiglStationPickerDialog(
                             DropdownMenu(expanded = stateMenuExpanded, onDismissRequest = { stateMenuExpanded = false }) {
                                 statesAvailable.forEach { state ->
                                     DropdownMenuItem(
-                                        text = { Text(state) },
+                                        text = { Text(if (state == GIGL_OTHER_BRANCHES_LABEL) tr(state) else state) },
                                         onClick = { selectedState = state; stateMenuExpanded = false }
                                     )
                                 }
@@ -124,7 +125,7 @@ fun GiglStationPickerDialog(
                                 value = selectedStation?.name ?: "",
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Branch") },
+                                label = { Text(tr("Branch")) },
                                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
@@ -170,13 +171,13 @@ fun GiglStationPickerDialog(
                 if (isConfirming) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = ColorTheme.onPrimary, strokeWidth = 2.dp)
                 } else {
-                    Text(confirmLabel, color = ColorTheme.onPrimary)
+                    Text(tr(confirmLabel), color = ColorTheme.onPrimary)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isConfirming) {
-                Text("Cancel")
+                Text(tr("Cancel"))
             }
         }
     )

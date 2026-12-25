@@ -42,11 +42,11 @@ object FeeConfig {
         private set
 
     /** What a checkout screen shows in place of the fee and the total while the fee is not known. */
-    fun escrowWaitText(): String = if (escrowFeeNotSet) "Not available right now" else "Getting the price..."
+    fun escrowWaitText(): String = com.example.util.tr(if (escrowFeeNotSet) "Not available right now" else "Getting the price...")
 
     /** What the withdraw dialog shows in place of the transfer fee while it is not known. */
     fun payoutWaitText(): String =
-        if (payoutFeesNotSet) "Withdrawals are not available right now. Please try again a little later." else "Getting the transfer fee..."
+        com.example.util.tr(if (payoutFeesNotSet) "Withdrawals are not available right now. Please try again a little later." else "Getting the transfer fee...")
 
     var escrowPercent by mutableStateOf(0.0)
         private set

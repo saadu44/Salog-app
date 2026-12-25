@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.animation.core.animateFloatAsState
@@ -193,7 +194,7 @@ private fun SingleAdaptivePhotoView(url: String, onClick: () -> Unit) {
         ) {
         AsyncImage(
             model = ImageRequest.Builder(context).data(decoded?.model).crossfade(true).build(),
-            contentDescription = "Post image",
+            contentDescription = tr("Post image"),
             contentScale = ContentScale.Crop,
             onSuccess = { r ->
                 val w = r.result.drawable.intrinsicWidth
@@ -224,7 +225,7 @@ private fun CollageTile(
     Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)) {
         AsyncImage(
             model = ImageRequest.Builder(context).data(imageModel).crossfade(true).build(),
-            contentDescription = "Post media item",
+            contentDescription = tr("Post media item"),
             contentScale = ContentScale.Crop,
             onSuccess = { r ->
                 val w = r.result.drawable.intrinsicWidth

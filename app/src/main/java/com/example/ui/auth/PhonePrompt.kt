@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import com.example.util.tr
 import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -63,7 +64,7 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
     if (!ask) return
 
     if (picking.isNotEmpty()) {
-        com.salog.store.ui.CountryPicker(if (picking == "country") country else phoneCountry, "en", com.salog.store.ui.PhoneWords(),
+        com.salog.store.ui.CountryPicker(if (picking == "country") country else phoneCountry, com.salog.store.T.lang, com.example.util.salogPhoneWords(),
             onPick = { if (picking == "country") { country = it; phoneCountry = it } else phoneCountry = it; picking = ""; message = "" },
             onClose = { picking = "" })
         return
@@ -71,17 +72,17 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
 
     AlertDialog(
         onDismissRequest = { },
-        title = { Text("Add your phone number") },
+        title = { Text(tr("Add your phone number")) },
         text = {
             Column {
-                Text("Salog now keeps a phone number for every account. Only you and Salog can see it.", style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Salog now keeps a phone number for every account. Only you and Salog can see it."), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                com.salog.store.ui.CountryField(country, { country = it; phoneCountry = it; message = "" }, "en", onOpen = { picking = "country" })
+                com.salog.store.ui.CountryField(country, { country = it; phoneCountry = it; message = "" }, com.salog.store.T.lang, words = com.example.util.salogPhoneWords(), onOpen = { picking = "country" })
                 Spacer(Modifier.height(8.dp))
-                com.salog.store.ui.PhoneNumberField(phoneCountry, { phoneCountry = it; message = "" }, phone, { phone = it; message = "" }, "en", onOpen = { picking = "code" })
+                com.salog.store.ui.PhoneNumberField(phoneCountry, { phoneCountry = it; message = "" }, phone, { phone = it; message = "" }, com.salog.store.T.lang, words = com.example.util.salogPhoneWords(), onOpen = { picking = "code" })
                 if (message.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(tr(message), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -89,7 +90,7 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
             TextButton(enabled = !busy, onClick = {
                 // checked by its own country's rules, then put in the form the server keeps
                 val number = mobileNumber(com.salog.store.Phones.full(phone, phoneCountry))
-                if (number.isEmpty()) { message = "That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, "en")}. Check the number, or choose its country."; return@TextButton }
+                if (number.isEmpty()) { message = "That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, com.salog.store.T.lang)}. Check the number, or choose its country."; return@TextButton }
                 busy = true
                 scope.launch {
                     val saved = repository.callRenderBackend("/api/account/phone", "POST", JSONObject().put("phone", number).put("country", country))
@@ -97,13 +98,13 @@ fun PhonePrompt(repository: SalogRepository, uid: String) {
                     if (saved.isSuccess) ask = false
                     else message = saved.exceptionOrNull()?.message ?: "Could not save your number. Please try again."
                 }
-            }) { Text(if (busy) "Saving..." else "Save") }
+            }) { Text(if (busy) tr("Saving...") else tr("Save")) }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = {
                 prefs.edit().putLong("phone_prompt_later_$uid", System.currentTimeMillis() + 24L * 3600_000L).apply()
                 ask = false
-            }) { Text("Later") }
+            }) { Text(tr("Later")) }
         }
     )
 }

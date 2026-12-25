@@ -26,8 +26,8 @@ object SocialNotifier {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Replies and comments", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "When someone replies to you or comments on your post"
+                NotificationChannel(CHANNEL_ID, com.example.util.tr("Replies and comments"), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = com.example.util.tr("When someone replies to you or comments on your post")
                 }
             )
         }

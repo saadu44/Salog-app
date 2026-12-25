@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.rememberNavBarSafeBottom
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -41,19 +42,20 @@ import com.example.ui.components.optimizeDisplayUrl
 import com.example.util.CurrencyUtils
 import kotlinx.coroutines.launch
 
-// ── Light Theme Modal Color Palette ──────────────────────────────────────────
-private val LightModalBg = Color.White
-private val Slate900 = Color(0xFF0F172A)
-private val Slate700 = Color(0xFF334155)
-private val Slate600 = Color(0xFF475569)
-private val Slate200 = Color(0xFFE2E8F0)
-private val Slate100 = Color(0xFFF1F5F9)
-private val Slate50 = Color(0xFFF8FAFC)
-private val SalogPurple = Color(0xFF6D28D9)
-private val SalogPurpleTint = Color(0xFFF3F4F6)
-private val EmeraldGreen = Color(0xFF059669)
-private val EmeraldGreenBg = Color(0xFFECFDF5)
-private val EmeraldGreenBorder = Color(0xFFA7F3D0)
+// ── The checkout's colours: the app's own, so they follow light and dark (25 Dec 2026; until then a white sheet with
+// fixed dark words, whose fields typed in the dark theme's light colour - nearly invisible at night) ──────────────
+private val LightModalBg: Color get() = com.example.ui.theme.ColorTheme.surface
+private val Slate900: Color get() = com.example.ui.theme.ColorTheme.textPrimary
+private val Slate700: Color get() = com.example.ui.theme.ColorTheme.textPrimary
+private val Slate600: Color get() = com.example.ui.theme.ColorTheme.textSecondary
+private val Slate200: Color get() = com.example.ui.theme.ColorTheme.border
+private val Slate100: Color get() = com.example.ui.theme.ColorTheme.surfaceVariant
+private val Slate50: Color get() = com.example.ui.theme.ColorTheme.background
+private val SalogPurple: Color get() = com.example.ui.theme.ColorTheme.brand
+private val SalogPurpleTint: Color get() = com.example.ui.theme.ColorTheme.surfaceVariant
+private val EmeraldGreen: Color get() = com.example.ui.theme.ColorTheme.success
+private val EmeraldGreenBg: Color get() = com.example.ui.theme.ColorTheme.successBg
+private val EmeraldGreenBorder: Color get() = com.example.ui.theme.ColorTheme.success.copy(alpha = 0.4f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -201,13 +203,13 @@ fun CheckoutSheet(
                     }
                     Column {
                         Text(
-                            text = "Secure Checkout",
+                            text = tr("Secure Checkout"),
                             color = Slate900,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
                         )
                         Text(
-                            text = "Your payment is held safely until you confirm delivery",
+                            text = tr("Your payment is held safely until you confirm delivery"),
                             color = Slate600,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
@@ -218,7 +220,7 @@ fun CheckoutSheet(
                     onClick = onDismiss,
                     modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Slate600)
+                    Icon(imageVector = Icons.Default.Close, contentDescription = tr("Close"), tint = Slate600)
                 }
             }
 
@@ -270,7 +272,7 @@ fun CheckoutSheet(
                                 val merchantNameLive = if (product.isPageShop) (product.pageName ?: product.sellerName)
                                     else com.example.ui.components.rememberAuthorName(product.sellerId, product.sellerName)
                                 Text(
-                                    text = "Merchant: $merchantNameLive",
+                                    text = tr("Merchant: $merchantNameLive"),
                                     color = Slate600,
                                     fontSize = 11.5.sp
                                 )
@@ -280,12 +282,12 @@ fun CheckoutSheet(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "Qty: $quantity ×",
+                                        text = tr("Qty: $quantity ×"),
                                         color = Slate600,
                                         fontSize = 12.sp
                                     )
                                     Text(
-                                        text = CurrencyUtils.formatNgn(unitPrice) + if (agreedUnitPrice != null) "  (agreed price)" else "",
+                                        text = CurrencyUtils.formatNgn(unitPrice) + if (agreedUnitPrice != null) tr("  (agreed price)") else "",
                                         color = SalogPurple,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold
@@ -305,13 +307,13 @@ fun CheckoutSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = "Delivery Address (Nigeria):", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(text = tr("Delivery Address (Nigeria):"), color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             TextButton(
                                 onClick = {
                                     if (addresses.isNotEmpty()) showAddressPicker = true else showAddAddressDialog = true
                                 }
                             ) {
-                                Text(if (addr != null) "Change Address" else "+ Add Address", color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (addr != null) tr("Change Address") else tr("+ Add Address"), color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
@@ -347,7 +349,7 @@ fun CheckoutSheet(
                                     contentColor = com.example.ui.theme.ColorTheme.onPrimary
                                 )
                             ) {
-                                Text("+ Add Nigerian Delivery Address", fontWeight = FontWeight.Bold)
+                                Text(tr("+ Add Nigerian Delivery Address"), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -361,7 +363,7 @@ fun CheckoutSheet(
                     item {
                         val station = buyerGiglStation
                         Column {
-                            Text(text = "Courier Delivery:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(text = tr("Courier Delivery:"), color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 com.example.ui.marketplace.PickupModeOption(
@@ -379,7 +381,7 @@ fun CheckoutSheet(
 
                             if (buyerGiglPickupMode == "HOME") {
                                 if (selectedAddress == null) {
-                                    Text("Choose or add a delivery address above first.", color = Color(0xFFDC2626), fontSize = 12.sp)
+                                    Text(tr("Choose or add a delivery address above first."), color = Color(0xFFDC2626), fontSize = 12.sp)
                                 } else {
                                     Card(
                                         modifier = Modifier.fillMaxWidth(),
@@ -390,7 +392,7 @@ fun CheckoutSheet(
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Icon(imageVector = Icons.Default.LocalShipping, contentDescription = null, tint = SalogPurple, modifier = Modifier.size(16.dp))
-                                                Text(text = "This item ships via our logistics partner, a real tracked courier, direct to the address above.", color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp)
+                                                Text(text = tr("This item ships via our logistics partner, a real tracked courier, direct to the address above."), color = Slate900, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp)
                                             }
                                             Spacer(modifier = Modifier.height(8.dp))
                                             when {
@@ -399,23 +401,23 @@ fun CheckoutSheet(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SalogPurple)
-                                                    Text(text = "Getting the real delivery price...", color = Slate600, fontSize = 12.sp)
+                                                    Text(text = tr("Getting the real delivery price..."), color = Slate600, fontSize = 12.sp)
                                                 }
                                                 giglQuoteError != null -> Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Text(text = giglQuoteError ?: "", color = Color(0xFFDC2626), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                                    Text(text = tr(giglQuoteError ?: ""), color = Color(0xFFDC2626), fontSize = 12.sp, modifier = Modifier.weight(1f))
                                                     TextButton(onClick = { coroutineScope.launch { fetchGiglQuote() } }) {
-                                                        Text("Retry", color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(tr("Retry"), color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
                                                 giglDeliveryFee != null -> Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    Text(text = "Delivery price:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(text = tr("Delivery price:"), color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     Text(text = CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = Slate900, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
@@ -436,10 +438,10 @@ fun CheckoutSheet(
                                             Text(text = station.name, color = Slate900, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                                         }
                                         Spacer(modifier = Modifier.height(2.dp))
-                                        Text(text = "Tap to change branch", color = Slate600, fontSize = 11.sp)
+                                        Text(text = tr("Tap to change branch"), color = Slate600, fontSize = 11.sp)
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "This item ships via our logistics partner, a real tracked courier, to the branch above.",
+                                            text = tr("This item ships via our logistics partner, a real tracked courier, to the branch above."),
                                             color = Slate600,
                                             fontSize = 12.sp,
                                             lineHeight = 16.sp
@@ -451,7 +453,7 @@ fun CheckoutSheet(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SalogPurple)
-                                                Text(text = "Getting the real delivery price...", color = Slate600, fontSize = 12.sp)
+                                                Text(text = tr("Getting the real delivery price..."), color = Slate600, fontSize = 12.sp)
                                             }
                                             giglQuoteError != null -> Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -459,20 +461,20 @@ fun CheckoutSheet(
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text(
-                                                    text = giglQuoteError ?: "",
+                                                    text = tr(giglQuoteError ?: ""),
                                                     color = Color(0xFFDC2626),
                                                     fontSize = 12.sp,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 TextButton(onClick = { coroutineScope.launch { fetchGiglQuote() } }) {
-                                                    Text("Retry", color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(tr("Retry"), color = SalogPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                             }
                                             giglDeliveryFee != null -> Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Text(text = "Delivery price:", color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(text = tr("Delivery price:"), color = Slate700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 Text(text = CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = Slate900, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
@@ -488,7 +490,7 @@ fun CheckoutSheet(
                                         contentColor = com.example.ui.theme.ColorTheme.onPrimary
                                     )
                                 ) {
-                                    Text("+ Choose Your Courier Branch", fontWeight = FontWeight.Bold)
+                                    Text(tr("+ Choose Your Courier Branch"), fontWeight = FontWeight.Bold)
                                 }
                             }
                             }
@@ -509,22 +511,22 @@ fun CheckoutSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Order Receipt & Buyer Protection Breakdown",
+                                text = tr("Order Receipt & Buyer Protection Breakdown"),
                                 color = Slate900,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(text = "Items Subtotal ($quantity ${if (quantity == 1) "item" else "items"}):", color = Slate600, fontSize = 12.sp)
+                                Text(text = tr("Items Subtotal ($quantity ${if (quantity == 1) "item" else "items"}):"), color = Slate600, fontSize = 12.sp)
                                 Text(text = CurrencyUtils.formatNgn(subtotal), color = Slate900, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(text = "Delivery / Shipping Fee:", color = Slate600, fontSize = 12.sp)
+                                Text(text = tr("Delivery / Shipping Fee:"), color = Slate600, fontSize = 12.sp)
                                 Text(text = CurrencyUtils.formatNgn(deliveryFee), color = Slate900, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(text = if (feeKnown) "Salog Buyer Protection Fee (${com.example.data.payment.FeeConfig.label()}):" else "Salog Buyer Protection Fee:", color = Slate600, fontSize = 12.sp)
+                                    Text(text = if (feeKnown) tr("Salog Buyer Protection Fee (${com.example.data.payment.FeeConfig.label()}):") else tr("Salog Buyer Protection Fee:"), color = Slate600, fontSize = 12.sp)
                                     Icon(imageVector = Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(13.dp))
                                 }
                                 Text(text = if (feeKnown) CurrencyUtils.formatNgn(escrowFee) else feeWaitText, color = Slate900, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
@@ -535,7 +537,7 @@ fun CheckoutSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(text = "Total Amount Due:", color = Slate900, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(text = tr("Total Amount Due:"), color = Slate900, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text(
                                     text = if (feeKnown) CurrencyUtils.formatNgn(totalNgn) else feeWaitText,
                                     color = Slate900,
@@ -561,7 +563,7 @@ fun CheckoutSheet(
                     ) {
                         Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Buyer Protection: Payment is held securely by Salog Buyer Protection. Merchant is only credited after you receive and confirm the package.",
+                            text = tr("Buyer Protection: Payment is held securely by Salog Buyer Protection. Merchant is only credited after you receive and confirm the package."),
                             color = Slate700,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp
@@ -579,7 +581,7 @@ fun CheckoutSheet(
             if (notDelivered) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "The seller does not deliver to ${selectedAddress?.state}. Choose another address or ask the seller.",
+                    text = tr("The seller does not deliver to ${selectedAddress?.state}. Choose another address or ask the seller."),
                     color = Color(0xFFDC2626),
                     fontSize = 12.sp
                 )
@@ -589,7 +591,7 @@ fun CheckoutSheet(
 
             // Paystack Proceed Button
             GlowingButton(
-                text = if (feeKnown) "Pay Securely (${CurrencyUtils.formatNgn(totalNgn)})" else feeWaitText,
+                text = if (feeKnown) tr("Pay Securely (${CurrencyUtils.formatNgn(totalNgn)})") else feeWaitText,
                 onClick = {
                     val addr = selectedAddress
                     if (addr == null) {
@@ -761,7 +763,7 @@ private fun AddressPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Select Delivery Address",
+                    text = tr("Select Delivery Address"),
                     color = Slate900,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
@@ -807,7 +809,7 @@ private fun AddressPickerDialog(
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
-                                    contentDescription = "Selected",
+                                    contentDescription = tr("Selected"),
                                     tint = SalogPurple,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -822,10 +824,10 @@ private fun AddressPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = Slate600)
+                        Text(tr("Cancel"), color = Slate600)
                     }
                     TextButton(onClick = onAddNew) {
-                        Text("+ New Address", color = SalogPurple, fontWeight = FontWeight.Bold)
+                        Text(tr("+ New Address"), color = SalogPurple, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -869,7 +871,7 @@ fun AddAddressDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Add Delivery Address",
+                    text = tr("Add Delivery Address"),
                     color = Slate900,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
@@ -878,7 +880,7 @@ fun AddAddressDialog(
                 OutlinedTextField(
                     value = recipientName,
                     onValueChange = { recipientName = it },
-                    label = { Text("Recipient Name *") },
+                    label = { Text(tr("Recipient Name *")) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     colors = fieldColors
@@ -887,7 +889,7 @@ fun AddAddressDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("Phone Number *") },
+                    label = { Text(tr("Phone Number *")) },
                     placeholder = { Text("08012345678") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(),
@@ -898,8 +900,8 @@ fun AddAddressDialog(
                 OutlinedTextField(
                     value = street,
                     onValueChange = { street = it },
-                    label = { Text("Street Address *") },
-                    placeholder = { Text("15 Admiralty Way, Lekki Phase 1") },
+                    label = { Text(tr("Street Address *")) },
+                    placeholder = { Text(tr("15 Admiralty Way, Lekki Phase 1")) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = fieldColors
                 )
@@ -908,8 +910,8 @@ fun AddAddressDialog(
                     OutlinedTextField(
                         value = city,
                         onValueChange = { city = it },
-                        label = { Text("City *") },
-                        placeholder = { Text("Ikeja") },
+                        label = { Text(tr("City *")) },
+                        placeholder = { Text(tr("Ikeja")) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         colors = fieldColors
@@ -920,7 +922,7 @@ fun AddAddressDialog(
                             value = state,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("State *") },
+                            label = { Text(tr("State *")) },
                             trailingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.ArrowDropDown,
@@ -943,7 +945,7 @@ fun AddAddressDialog(
                         ) {
                             NIGERIAN_STATES.forEach { option ->
                                 DropdownMenuItem(
-                                    text = { Text(option) },
+                                    text = { Text(tr(option)) },
                                     onClick = {
                                         state = option
                                         stateMenuExpanded = false
@@ -957,7 +959,7 @@ fun AddAddressDialog(
                 OutlinedTextField(
                     value = postalCode,
                     onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) postalCode = it },
-                    label = { Text("Postal Code (optional)") },
+                    label = { Text(tr("Postal Code (optional)")) },
                     placeholder = { Text("100001") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -966,7 +968,7 @@ fun AddAddressDialog(
                 )
 
                 formError?.let { message ->
-                    Text(text = message, color = Color(0xFFDC2626), fontSize = 12.sp)
+                    Text(text = tr(message), color = Color(0xFFDC2626), fontSize = 12.sp)
                 }
 
                 Row(
@@ -974,7 +976,7 @@ fun AddAddressDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = Slate600)
+                        Text(tr("Cancel"), color = Slate600)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -1022,7 +1024,7 @@ fun AddAddressDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Save Address", color = com.example.ui.theme.ColorTheme.onPrimary)
+                        Text(tr("Save Address"), color = com.example.ui.theme.ColorTheme.onPrimary)
                     }
                 }
             }

@@ -245,6 +245,8 @@ class SalogRepository(context: Context) {
                     requestMethod = method
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $token")
+                    // the app's language: the parts of the server that speak several (Salog Store's answers) answer in it
+                    setRequestProperty("X-Lang", com.salog.store.T.lang)
                     connectTimeout = 20000
                     readTimeout = if (method == "GET") 30000 else 45000
                     if (hasBody) doOutput = true

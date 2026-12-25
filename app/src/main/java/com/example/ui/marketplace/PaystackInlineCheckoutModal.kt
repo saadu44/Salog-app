@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import kotlinx.coroutines.flow.firstOrNull
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -362,7 +363,7 @@ fun PaystackInlineCheckoutModal(
                         return@withContext
                     }
 
-                    Toast.makeText(context, "Payment verified! Your order is protected.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, tr("Payment verified! Your order is protected."), Toast.LENGTH_LONG).show()
                     onSuccess(finalOrder)
                 } catch (e: Exception) {
                     errorMessage = "We could not confirm your payment yet. If money left your account, it is safe: check Order Center in a minute. ${com.example.util.friendlyError(e, "")}".trim()
@@ -509,13 +510,13 @@ fun PaystackInlineCheckoutModal(
 
                         Column {
                             Text(
-                                text = "Secure Checkout",
+                                text = tr("Secure Checkout"),
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Salog Buyer Protection • ${CurrencyUtils.formatNgn(totalNgn)}",
+                                text = tr("Salog Buyer Protection • ${CurrencyUtils.formatNgn(totalNgn)}"),
                                 color = SalogTextSecondary,
                                 fontSize = 11.sp
                             )
@@ -527,7 +528,7 @@ fun PaystackInlineCheckoutModal(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = tr("Close"),
                             tint = Color.White
                         )
                     }
@@ -551,7 +552,7 @@ fun PaystackInlineCheckoutModal(
                             CircularProgressIndicator(color = PaystackBrandGreen, modifier = Modifier.size(42.dp))
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = verificationStepText,
+                                text = tr(verificationStepText),
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
@@ -566,7 +567,7 @@ fun PaystackInlineCheckoutModal(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = fatalError,
+                                text = tr(fatalError),
                                 color = SalogRed,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -576,7 +577,7 @@ fun PaystackInlineCheckoutModal(
                                 onClick = onDismiss,
                                 colors = ButtonDefaults.buttonColors(containerColor = PaystackBrandGreen)
                             ) {
-                                Text("Close", color = Color.White)
+                                Text(tr("Close"), color = Color.White)
                             }
                         }
                     } else if (errorMessage != null) {
@@ -589,7 +590,7 @@ fun PaystackInlineCheckoutModal(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = errorMessage.orEmpty(),
+                                text = tr(errorMessage.orEmpty()),
                                 color = SalogRed,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -597,7 +598,7 @@ fun PaystackInlineCheckoutModal(
                             if (alreadyPaid != null) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Payment reference: $alreadyPaid",
+                                    text = tr("Payment reference: $alreadyPaid"),
                                     color = Color.White,
                                     fontSize = 12.sp
                                 )

@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -142,7 +144,7 @@ fun OrderHistoryTimelineContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.History,
-                        contentDescription = "Order History",
+                        contentDescription = tr("Order History"),
                         tint = SalogPurplePrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -154,14 +156,14 @@ fun OrderHistoryTimelineContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Order History & Audit",
+                            text = tr("Order History & Audit"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                     }
                     Text(
-                        text = "Verifiable timestamps & status transitions",
+                        text = tr("Verifiable timestamps & status transitions"),
                         color = SalogTextSecondary,
                         fontSize = 11.5.sp
                     )
@@ -175,7 +177,7 @@ fun OrderHistoryTimelineContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh",
+                        contentDescription = tr("Refresh"),
                         tint = if (isLoading) SalogPurplePrimary else SalogPurpleLight,
                         modifier = if (isLoading) Modifier.rotate(spinAngle) else Modifier
                     )
@@ -188,7 +190,7 @@ fun OrderHistoryTimelineContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = tr("Close"),
                             tint = Color.White
                         )
                     }
@@ -228,7 +230,7 @@ fun OrderHistoryTimelineContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Order #${order.orderNumber}",
+                            text = tr("Order #${order.orderNumber}"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
@@ -236,7 +238,7 @@ fun OrderHistoryTimelineContent(
                         OrderStatusBadge(status = order.status)
                     }
                     Text(
-                        text = "Total Protected: ₦${"%.2f".format(order.totalNgn)} • ${order.productTitle}",
+                        text = tr("Total Protected: ₦${"%.2f".format(java.util.Locale.US, order.totalNgn)} • ${order.productTitle}"),
                         color = SalogPurpleLight,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -257,7 +259,7 @@ fun OrderHistoryTimelineContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "${result?.entries?.size ?: 0} Lifecycle Milestones",
+                text = tr("${result?.entries?.size ?: 0} Lifecycle Milestones"),
                 color = SalogTextSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -283,7 +285,7 @@ fun OrderHistoryTimelineContent(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (sortDescending) "Newest First" else "Oldest First",
+                            text = if (sortDescending) tr("Newest First") else tr("Oldest First"),
                             color = Color.White,
                             fontSize = 11.sp
                         )
@@ -300,7 +302,7 @@ fun OrderHistoryTimelineContent(
                         val text = buildAuditTrailSummary(order, events)
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Order Audit Trail", text))
-                        Toast.makeText(context, "Order history copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Order history copied"), Toast.LENGTH_SHORT).show()
                     }
                 ) {
                     Row(
@@ -314,7 +316,7 @@ fun OrderHistoryTimelineContent(
                             tint = SalogPurpleLight,
                             modifier = Modifier.size(13.dp)
                         )
-                        Text(text = "Copy Audit", color = Color.White, fontSize = 11.sp)
+                        Text(text = tr("Copy Audit"), color = Color.White, fontSize = 11.sp)
                     }
                 }
             }
@@ -334,7 +336,7 @@ fun OrderHistoryTimelineContent(
                     CircularProgressIndicator(color = SalogPurplePrimary, modifier = Modifier.size(32.dp))
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Loading order history...",
+                        text = tr("Loading order history..."),
                         color = SalogPurpleLight,
                         fontSize = 12.sp
                     )
@@ -354,7 +356,7 @@ fun OrderHistoryTimelineContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No history recorded yet for this order.",
+                        text = tr("No history recorded yet for this order."),
                         color = SalogTextSecondary,
                         fontSize = 13.sp
                     )
@@ -395,7 +397,7 @@ private fun TimelineNodeItem(
         OrderStatus.SHIPPED -> Icons.Default.LocalShipping
         OrderStatus.COMPLETED -> Icons.Default.Verified
         OrderStatus.DISPUTED -> Icons.Default.Warning
-        OrderStatus.CANCELLED -> Icons.Default.Undo
+        OrderStatus.CANCELLED -> Icons.AutoMirrored.Filled.Undo
         else -> Icons.Default.Info
     }
 
@@ -410,7 +412,7 @@ private fun TimelineNodeItem(
     }
 
     val formattedTime = remember(entry.timestamp) {
-        SimpleDateFormat("MMM dd, yyyy • HH:mm:ss 'UTC'", Locale.getDefault()).apply {
+        SimpleDateFormat("MMM dd, yyyy • HH:mm:ss 'UTC'", com.example.util.appLocale()).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(entry.timestamp))
     }
@@ -480,7 +482,8 @@ private fun TimelineNodeItem(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = entry.title,
+                        // written in English by the server or this app: in the app's language where it is known
+                        text = tr(entry.title),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp
@@ -491,7 +494,7 @@ private fun TimelineNodeItem(
                         color = nodeColor.copy(alpha = 0.15f)
                     ) {
                         Text(
-                            text = relativeTime,
+                            text = tr(relativeTime),
                             color = nodeColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -512,7 +515,8 @@ private fun TimelineNodeItem(
 
                 // Description
                 Text(
-                    text = entry.description,
+                    // Salog Support's own note on how a dispute ended stays as it was written
+                    text = if (entry.title.startsWith("Dispute resolved")) entry.description else tr(entry.description),
                     color = Color.White.copy(alpha = 0.9f),
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -529,7 +533,7 @@ private fun TimelineNodeItem(
                         color = Color(0xFF1F2937)
                     ) {
                         Text(
-                            text = "Actor: ${entry.actorName} (${entry.actorRole.replace("ESCROW_VAULT", "BUYER PROTECTION")})",
+                            text = tr("Actor: ${tr(entry.actorName)} (${actorRoleShown(entry.actorRole)})"),
                             color = Color(0xFFD1D5DB),
                             fontSize = 10.5.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -542,7 +546,7 @@ private fun TimelineNodeItem(
                             color = Color(0xFF1F2937)
                         ) {
                             Text(
-                                text = "Block #${entry.blockHeight}",
+                                text = tr("Block #${entry.blockHeight}"),
                                 color = AccentGoldLight,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -568,7 +572,7 @@ private fun TimelineNodeItem(
                                 modifier = Modifier.clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Tracking", entry.trackingNumber))
-                                    Toast.makeText(context, "Tracking number copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("Tracking number copied"), Toast.LENGTH_SHORT).show()
                                 }
                             ) {
                                 Row(
@@ -594,7 +598,7 @@ private fun TimelineNodeItem(
                                 modifier = Modifier.clickable {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("TxHash", entry.txHash))
-                                    Toast.makeText(context, "TxHash copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("TxHash copied"), Toast.LENGTH_SHORT).show()
                                 }
                             ) {
                                 Row(
@@ -604,7 +608,7 @@ private fun TimelineNodeItem(
                                 ) {
                                     Icon(imageVector = Icons.Default.Tag, contentDescription = null, tint = SalogPurpleLight, modifier = Modifier.size(11.dp))
                                     Text(
-                                        text = "Tx: ${entry.txHash.take(12)}...",
+                                        text = tr("Tx: ${entry.txHash.take(12)}..."),
                                         color = SalogPurpleLight,
                                         fontSize = 10.5.sp,
                                         fontFamily = FontFamily.Monospace
@@ -634,37 +638,58 @@ private fun getRelativeTimeSpan(timestamp: Long): String {
         minutes < 60 -> "${minutes}m ago"
         hours < 24 -> "${hours}h ago"
         days < 30 -> "${days}d ago"
-        else -> SimpleDateFormat("MMM dd", Locale.getDefault()).format(Date(timestamp))
+        else -> SimpleDateFormat("MMM dd", com.example.util.appLocale()).format(Date(timestamp))
     }
 }
 
 /**
- * Formats a plain text audit trail suitable for exporting and copying.
+ * Who did a step, as its role is shown beside the name: the code as it always was in English ("SELLER", "BUYER PROTECTION"),
+ * a word of the language in the others (25 Dec 2026).
+ */
+private fun actorRoleShown(role: String): String {
+    val english = role.replace("ESCROW_VAULT", "BUYER PROTECTION")
+    if (com.salog.store.T.lang == "en") return english
+    return when (role) {
+        "BUYER" -> tr("Buyer")
+        "SELLER" -> tr("Seller")
+        "ESCROW_VAULT" -> tr("Buyer Protection")
+        "PAYMENT_GATEWAY" -> tr("Payment")
+        "CARRIER" -> tr("Courier")
+        "MEDIATOR" -> tr("Salog Support")
+        "ADMIN" -> tr("Admin")
+        else -> english
+    }
+}
+
+/**
+ * Formats a plain text audit trail suitable for exporting and copying - in the app's language (25 Dec 2026). The order's
+ * codes (SHIPPED, HELD), its number, names, amounts and dates stay as they are, so Salog Support reads them in any language.
  */
 private fun buildAuditTrailSummary(order: Order, events: List<OrderTimelineEntry>): String {
     val sb = StringBuilder()
     sb.appendLine("==============================================")
-    sb.appendLine("SALOG ORDER AUDIT TRAIL")
+    sb.appendLine(tr("SALOG ORDER AUDIT TRAIL"))
     sb.appendLine("==============================================")
-    sb.appendLine("Order Number: #${order.orderNumber}")
-    sb.appendLine("Product: ${order.productTitle}")
-    sb.appendLine("Total: ₦${order.totalNgn}")
-    sb.appendLine("Buyer: ${order.buyerName} (${order.buyerEmail})")
-    sb.appendLine("Seller: ${order.sellerName}")
-    sb.appendLine("Current Status: ${order.status} | Payment: ${order.escrowStatus}")
-    sb.appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.getDefault()).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())}")
+    sb.appendLine(tr("Order Number: #${order.orderNumber}"))
+    sb.appendLine(tr("Product: ${order.productTitle}"))
+    sb.appendLine(tr("Total: ₦${order.totalNgn}"))
+    sb.appendLine(tr("Buyer: ${order.buyerName} (${order.buyerEmail})"))
+    sb.appendLine(tr("Seller: ${order.sellerName}"))
+    sb.appendLine(tr("Current Status: ${order.status} | Payment: ${order.escrowStatus}"))
+    sb.appendLine(tr("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())}"))
     sb.appendLine("----------------------------------------------")
-    sb.appendLine("TIMELINE EVENTS (${events.size} verified transitions):")
+    sb.appendLine(tr("TIMELINE EVENTS (${events.size} verified transitions):"))
     events.forEachIndexed { idx, ev ->
-        val utcDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.getDefault()).apply {
+        val utcDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(ev.timestamp))
-        sb.appendLine("[${idx + 1}] $utcDate - ${ev.title}")
-        sb.appendLine("    Status: ${ev.status} (Payment: ${ev.escrowStatus})")
-        sb.appendLine("    Actor: ${ev.actorName} (${ev.actorRole.replace("ESCROW_VAULT", "BUYER PROTECTION")})")
-        sb.appendLine("    Details: ${ev.description}")
+        sb.appendLine("[${idx + 1}] $utcDate - ${tr(ev.title)}")
+        sb.appendLine("    " + tr("Status: ${ev.status} (Payment: ${ev.escrowStatus})"))
+        sb.appendLine("    " + tr("Actor: ${tr(ev.actorName)} (${actorRoleShown(ev.actorRole)})"))
+        // Salog Support's own note on how a dispute ended stays as it was written
+        sb.appendLine("    " + tr("Details: ${if (ev.title.startsWith("Dispute resolved")) ev.description else tr(ev.description)}"))
         if (!ev.txHash.isNullOrEmpty()) sb.appendLine("    TxHash: ${ev.txHash}")
-        if (!ev.trackingNumber.isNullOrEmpty()) sb.appendLine("    Carrier Tracking: ${ev.carrier} - ${ev.trackingNumber}")
+        if (!ev.trackingNumber.isNullOrEmpty()) sb.appendLine("    " + tr("Carrier Tracking: ${ev.carrier} - ${ev.trackingNumber}"))
     }
     sb.appendLine("==============================================")
     return sb.toString()

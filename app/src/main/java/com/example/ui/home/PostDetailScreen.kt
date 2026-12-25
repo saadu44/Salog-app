@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -119,11 +120,11 @@ fun PostDetailScreen(
         ) {
             if (postMissing) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                    Text("This post is not available", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(tr("This post is not available"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    Text("It may have been deleted.", color = ColorTheme.textSecondary)
+                    Text(tr("It may have been deleted."), color = ColorTheme.textSecondary)
                     Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = onBack) { Text("Go back", color = ColorTheme.brand) }
+                    TextButton(onClick = onBack) { Text(tr("Go back"), color = ColorTheme.brand) }
                 }
             } else {
                 CircularProgressIndicator(color = SalogPurplePrimary)
@@ -146,10 +147,10 @@ fun PostDetailScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Post", fontWeight = FontWeight.Bold) },
+                title = { Text(tr("Post"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"))
                     }
                 },
                 actions = {
@@ -158,7 +159,7 @@ fun PostDetailScreen(
                             onClick = { showMenu = true },
                             modifier = Modifier.testTag("btn_post_options_menu")
                         ) {
-                            Icon(imageVector = Icons.Default.MoreVert, contentDescription = "Post options")
+                            Icon(imageVector = Icons.Default.MoreVert, contentDescription = tr("Post options"))
                         }
 
                         DropdownMenu(
@@ -168,7 +169,7 @@ fun PostDetailScreen(
                             if (isAuthor) {
                                 // Author-Only Ownership Actions
                                 DropdownMenuItem(
-                                    text = { Text("Edit Post") },
+                                    text = { Text(tr("Edit Post")) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
@@ -178,7 +179,7 @@ fun PostDetailScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Delete Post", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(tr("Delete Post"), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                     },
@@ -190,7 +191,7 @@ fun PostDetailScreen(
                             } else {
                                 // Non-Author Safe Actions Only
                                 DropdownMenuItem(
-                                    text = { Text("Report Post") },
+                                    text = { Text(tr("Report Post")) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
@@ -202,28 +203,28 @@ fun PostDetailScreen(
                                                 // Same as reporting from the feed's own card menu: stop showing it, here too.
                                                 repository.hidePost(currentPost.id)
                                                 repository.recordEngagementSignal(postId = currentPost.id, category = currentPost.category, signalType = "REPORT", score = -20.0)
-                                                snackbarHostState.showSnackbar("Thank you. The post was sent to Salog for review.")
+                                                snackbarHostState.showSnackbar(tr("Thank you. The post was sent to Salog for review."))
                                             } else {
-                                                snackbarHostState.showSnackbar("Could not send the report. Please try again.")
+                                                snackbarHostState.showSnackbar(tr("Could not send the report. Please try again."))
                                             }
                                         }
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Copy text") },
+                                    text = { Text(tr("Copy text")) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
                                     onClick = {
                                         showMenu = false
-                                        clipboardManager.setText(AnnotatedString(currentPost.content.take(1000).ifBlank { "Post on Salog" }))
+                                        clipboardManager.setText(AnnotatedString(currentPost.content.take(1000).ifBlank { tr("Post on Salog") }))
                                         coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("Text copied.")
+                                            snackbarHostState.showSnackbar(tr("Text copied."))
                                         }
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Not interested") },
+                                    text = { Text(tr("Not interested")) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
@@ -330,7 +331,7 @@ fun PostDetailScreen(
                                 )
                                 if (com.example.ui.components.rememberAuthorVerified(currentPost.authorId, currentPost.isPagePost)) Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Verified",
+                                    contentDescription = tr("Verified"),
                                     tint = SalogGreen,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -393,12 +394,12 @@ fun PostDetailScreen(
                             }) {
                                 Icon(
                                     imageVector = if (currentPost.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    contentDescription = "Like",
+                                    contentDescription = tr("Like"),
                                     tint = if (currentPost.isLiked) SalogRed else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
-                                text = "${currentPost.likesCount} likes",
+                                text = tr("${currentPost.likesCount} likes"),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -409,7 +410,7 @@ fun PostDetailScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
                     Text(
-                        text = "Comments ($visibleCommentCount)",
+                        text = tr("Comments ($visibleCommentCount)"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onSurface
@@ -426,7 +427,7 @@ fun PostDetailScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No comments yet. Start the conversation!",
+                            text = tr("No comments yet. Start the conversation!"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
@@ -489,12 +490,12 @@ fun PostDetailScreen(
         var editContent by remember(currentPost.id) { mutableStateOf(currentPost.content) }   // (at most 10,000 letters: see its field below)
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Post") },
+            title = { Text(tr("Edit Post")) },
             text = {
                 OutlinedTextField(
                     value = editContent,
                     onValueChange = { editContent = it.take(10_000) },
-                    label = { Text("Content") },
+                    label = { Text(tr("Content")) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp)
                 )
             },
@@ -504,7 +505,7 @@ fun PostDetailScreen(
                         if (!OwnershipUtils.isPostOwner(currentPost, currentUser, managedPageIds)) {
                             showEditDialog = false
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Security Alert: Unauthorized to edit this post.")
+                                snackbarHostState.showSnackbar(tr("Security Alert: Unauthorized to edit this post."))
                             }
                             return@Button
                         }
@@ -512,20 +513,20 @@ fun PostDetailScreen(
                             val success = repository.updatePost(currentPost.copy(content = editContent.trim()))
                             showEditDialog = false
                             if (success) {
-                                snackbarHostState.showSnackbar("Post updated successfully!")
+                                snackbarHostState.showSnackbar(tr("Post updated successfully!"))
                             } else {
-                                snackbarHostState.showSnackbar("Unauthorized to update post.")
+                                snackbarHostState.showSnackbar(tr("Unauthorized to update post."))
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                 ) {
-                    Text("Save Changes")
+                    Text(tr("Save Changes"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -535,15 +536,15 @@ fun PostDetailScreen(
     if (showDeleteConfirmDialog && isAuthor) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Delete Post?") },
-            text = { Text("Are you sure you want to permanently delete this post? This action cannot be undone.") },
+            title = { Text(tr("Delete Post?")) },
+            text = { Text(tr("Are you sure you want to permanently delete this post? This action cannot be undone.")) },
             confirmButton = {
                 Button(
                     onClick = {
                         showDeleteConfirmDialog = false
                         if (!OwnershipUtils.isPostOwner(currentPost, currentUser, managedPageIds)) {
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Security Alert: Unauthorized to delete this post.")
+                                snackbarHostState.showSnackbar(tr("Security Alert: Unauthorized to delete this post."))
                             }
                             return@Button
                         }
@@ -552,18 +553,18 @@ fun PostDetailScreen(
                             if (success) {
                                 onBack()
                             } else {
-                                snackbarHostState.showSnackbar("Unauthorized to delete post.")
+                                snackbarHostState.showSnackbar(tr("Unauthorized to delete post."))
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Delete", color = Color.White)
+                    Text(tr("Delete"), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )

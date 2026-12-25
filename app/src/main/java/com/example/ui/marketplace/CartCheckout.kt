@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -163,10 +164,10 @@ fun PageCartSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), containerColor = ColorTheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
-            Text("Your cart", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(tr("Your cart"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Spacer(Modifier.height(10.dp))
             if (lines.isEmpty()) {
-                Text("Your cart is empty.", color = ColorTheme.textSecondary, fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 20.dp))
+                Text(tr("Your cart is empty."), color = ColorTheme.textSecondary, fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 20.dp))
             } else {
                 Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     lines.forEach { line ->
@@ -184,22 +185,22 @@ fun PageCartSheet(
                                 Text(CurrencyUtils.formatNgn(p.priceNgn), color = ColorTheme.textSecondary, fontSize = 12.sp)
                             }
                             IconButton(onClick = { if (line.quantity <= 1) onRemove(line.key) else onQtyChange(line.key, line.quantity - 1) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Remove, contentDescription = "Less", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Remove, contentDescription = tr("Less"), modifier = Modifier.size(16.dp))
                             }
                             Text("${line.quantity}", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
                             IconButton(
                                 // (100 at most in one order line: the server refuses more)
                                 onClick = { val max = (p.stockFor(line.variant).takeIf { it > 0 } ?: 99).coerceAtMost(100); if (line.quantity < max) onQtyChange(line.key, line.quantity + 1) },
                                 modifier = Modifier.size(28.dp)
-                            ) { Icon(Icons.Default.Add, contentDescription = "More", modifier = Modifier.size(16.dp)) }
+                            ) { Icon(Icons.Default.Add, contentDescription = tr("More"), modifier = Modifier.size(16.dp)) }
                         }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("Delivery address", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                Text(tr("Delivery address"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 Spacer(Modifier.height(6.dp))
                 if (addresses.isEmpty()) {
-                    OutlinedButton(onClick = { showAddAddress = true }, modifier = Modifier.fillMaxWidth()) { Text("Add a delivery address") }
+                    OutlinedButton(onClick = { showAddAddress = true }, modifier = Modifier.fillMaxWidth()) { Text(tr("Add a delivery address")) }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         addresses.forEach { a ->
@@ -218,17 +219,17 @@ fun PageCartSheet(
                                 }
                             }
                         }
-                        TextButton(onClick = { showAddAddress = true }) { Text("Add another address") }
+                        TextButton(onClick = { showAddAddress = true }) { Text(tr("Add another address")) }
                     }
                 }
-                if (notDelivered) Text("One of these sellers does not deliver to ${address?.state}. Pick another address.", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (notDelivered) Text(tr("One of these sellers does not deliver to ${address?.state}. Pick another address."), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
 
                 if (needsGigl) {
                     Spacer(Modifier.height(14.dp))
-                    Text("Courier delivery", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text(tr("Courier delivery"), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "One or more items in this cart ship through our logistics partner, a real tracked courier.",
+                        tr("One or more items in this cart ship through our logistics partner, a real tracked courier."),
                         color = ColorTheme.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -247,23 +248,23 @@ fun PageCartSheet(
                     Spacer(Modifier.height(8.dp))
                     if (buyerGiglPickupMode == "HOME") {
                         if (address == null) {
-                            Text("Choose or add a delivery address above first.", color = ColorTheme.error, fontSize = 12.sp)
+                            Text(tr("Choose or add a delivery address above first."), color = ColorTheme.error, fontSize = 12.sp)
                         } else {
                             when {
                                 giglQuoteLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ColorTheme.primary)
-                                    Text("Getting the real delivery price...", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                                    Text(tr("Getting the real delivery price..."), color = ColorTheme.textSecondary, fontSize = 12.sp)
                                 }
                                 giglQuoteError != null -> Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(tr(giglQuoteError ?: ""), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
-                                        Text("Retry", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("Retry"), color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 giglDeliveryFee != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Delivery price:", color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("Delivery price:"), color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = ColorTheme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -278,31 +279,31 @@ fun PageCartSheet(
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(station.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text("Tap to change branch", color = ColorTheme.textSecondary, fontSize = 11.sp)
+                                    Text(tr("Tap to change branch"), color = ColorTheme.textSecondary, fontSize = 11.sp)
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
                             when {
                                 giglQuoteLoading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ColorTheme.primary)
-                                    Text("Getting the real delivery price...", color = ColorTheme.textSecondary, fontSize = 12.sp)
+                                    Text(tr("Getting the real delivery price..."), color = ColorTheme.textSecondary, fontSize = 12.sp)
                                 }
                                 giglQuoteError != null -> Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(giglQuoteError ?: "", color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(tr(giglQuoteError ?: ""), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { scope.launch { fetchGiglQuote() } }) {
-                                        Text("Retry", color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("Retry"), color = ColorTheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 giglDeliveryFee != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Delivery price:", color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(tr("Delivery price:"), color = ColorTheme.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(CurrencyUtils.formatNgn(giglDeliveryFee ?: 0.0), color = ColorTheme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         } else {
                             OutlinedButton(onClick = { showGiglStationPicker = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Choose your courier branch")
+                                Text(tr("Choose your courier branch"))
                             }
                         }
                     }
@@ -314,15 +315,15 @@ fun PageCartSheet(
                 // null = not known yet (only the fee can be: see feeKnown above)
                 listOf<Pair<String, Double?>>("Subtotal" to subtotal, "Delivery" to deliveryFee, "Salog Buyer Protection" to (if (feeKnown) escrowFee else null)).forEach { (l, v) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(l, color = ColorTheme.textSecondary, fontSize = 13.sp); Text(if (v != null) CurrencyUtils.formatNgn(v) else feeWaitText, color = ColorTheme.textPrimary, fontSize = 13.sp)
+                        Text(tr(l), color = ColorTheme.textSecondary, fontSize = 13.sp); Text(if (v != null) CurrencyUtils.formatNgn(v) else feeWaitText, color = ColorTheme.textPrimary, fontSize = 13.sp)
                     }
                     Spacer(Modifier.height(4.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Total", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(tr("Total"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(if (feeKnown) CurrencyUtils.formatNgn(totalNgn) else feeWaitText, color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
-                if (orderLimitMessage != null) Text(orderLimitMessage, color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (orderLimitMessage != null) Text(tr(orderLimitMessage), color = ColorTheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Button(
                     enabled = feeKnown && address != null && !notDelivered && orderLimitMessage == null &&
@@ -330,7 +331,7 @@ fun PageCartSheet(
                     onClick = { showPay = true },
                     modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-                ) { Text(if (feeKnown) "Pay ${CurrencyUtils.formatNgn(totalNgn)}" else feeWaitText, fontWeight = FontWeight.Bold) }
+                ) { Text(if (feeKnown) tr("Pay ${CurrencyUtils.formatNgn(totalNgn)}") else feeWaitText, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -550,7 +551,7 @@ fun CartCheckoutModal(
                         errorMessage = "Payment received, but your order is still being confirmed. Do NOT pay again. Reference: $effectiveRef. Tap Retry in a moment."
                         isVerifying = false; return@withContext
                     }
-                    Toast.makeText(context, "Payment verified! Your order is protected.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, tr("Payment verified! Your order is protected."), Toast.LENGTH_LONG).show()
                     onSuccess(finalOrder)
                 } catch (e: Exception) {
                     errorMessage = "We could not confirm your payment yet. If money left your account, it is safe: check Order Center in a minute. ${com.example.util.friendlyError(e, "")}".trim()
@@ -616,11 +617,11 @@ fun CartCheckoutModal(
                             Icon(Icons.Default.Lock, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp))
                         }
                         Column {
-                            Text("Secure Checkout", color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Salog Buyer Protection • ${items.size} item${if (items.size == 1) "" else "s"} • ${CurrencyUtils.formatNgn(totalNgn)}", color = androidx.compose.ui.graphics.Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text(tr("Secure Checkout"), color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Salog Buyer Protection • ${items.size} item${if (items.size == 1) "" else "s"} • ${CurrencyUtils.formatNgn(totalNgn)}"), color = androidx.compose.ui.graphics.Color(0xFF94A3B8), fontSize = 11.sp)
                         }
                     }
-                    IconButton(onClick = { if (!isVerifying) onDismiss() }) { Icon(Icons.Default.Close, contentDescription = "Close", tint = androidx.compose.ui.graphics.Color.White) }
+                    IconButton(onClick = { if (!isVerifying) onDismiss() }) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = androidx.compose.ui.graphics.Color.White) }
                 }
                 HorizontalDivider(color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f), thickness = 1.dp)
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -628,19 +629,19 @@ fun CartCheckoutModal(
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             CircularProgressIndicator(color = PaystackBrandGreen, modifier = Modifier.size(42.dp))
                             Spacer(Modifier.height(16.dp))
-                            Text(stepText, color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(tr(stepText), color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     } else if (fatalError != null) {
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text(fatalError, color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr(fatalError), color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(16.dp))
-                            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = PaystackBrandGreen)) { Text("Close", color = androidx.compose.ui.graphics.Color.White) }
+                            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = PaystackBrandGreen)) { Text(tr("Close"), color = androidx.compose.ui.graphics.Color.White) }
                         }
                     } else if (errorMessage != null) {
                         val alreadyPaid = paidReference
                         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text(errorMessage.orEmpty(), color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            if (alreadyPaid != null) { Spacer(Modifier.height(8.dp)); Text("Payment reference: $alreadyPaid", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
+                            Text(tr(errorMessage.orEmpty()), color = com.example.ui.theme.SalogRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            if (alreadyPaid != null) { Spacer(Modifier.height(8.dp)); Text(tr("Payment reference: $alreadyPaid"), color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
                             Spacer(Modifier.height(16.dp))
                             Button(
                                 onClick = {
@@ -652,7 +653,7 @@ fun CartCheckoutModal(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (checkoutDead) "Start a New Order" else if (alreadyPaid != null) "Retry Order Confirmation" else "Retry Checkout", color = androidx.compose.ui.graphics.Color.White)
+                                Text(if (checkoutDead) tr("Start a New Order") else if (alreadyPaid != null) tr("Retry Order Confirmation") else tr("Retry Checkout"), color = androidx.compose.ui.graphics.Color.White)
                             }
                         }
                     } else if (serverAccessCode != null) {

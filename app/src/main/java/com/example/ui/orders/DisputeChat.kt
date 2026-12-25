@@ -1,5 +1,6 @@
 package com.example.ui.orders
 
+import com.example.util.tr
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,8 +55,8 @@ internal fun timeLabel(at: Long): String {
     if (at <= 0L) return ""
     val now = System.currentTimeMillis()
     val sameDay = SimpleDateFormat("yyyyMMdd", Locale.US).let { it.format(Date(at)) == it.format(Date(now)) }
-    return if (sameDay) SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
-    else SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(at))
+    return if (sameDay) SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(Date(at))
+    else SimpleDateFormat("d MMM, h:mm a", com.example.util.appLocale()).format(Date(at))
 }
 
 internal fun cleanUrl(u: String) = u.substringBefore("?")
@@ -119,7 +120,7 @@ fun DisputeChatDialog(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Toast.makeText(context, "The photo could not be uploaded. Try again.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("The photo could not be uploaded. Try again."), Toast.LENGTH_SHORT).show()
             } finally { uploading = false }
         }
     }
@@ -141,10 +142,10 @@ fun DisputeChatDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = ColorTheme.textPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Dispute", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary)
+                        Text(tr("Dispute"), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary)
                         Text(
                             "${order.productTitle} · #${order.orderNumber}",
                             fontSize = 12.sp, color = ColorTheme.textSecondary, maxLines = 1,
@@ -159,7 +160,7 @@ fun DisputeChatDialog(
                             else -> Triple("Refunded", ColorTheme.infoBg, ColorTheme.infoText)
                         }
                         Surface(shape = RoundedCornerShape(50), color = bg, modifier = Modifier.padding(end = 12.dp)) {
-                            Text(label, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            Text(tr(label), color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                         }
                     }
                 }
@@ -173,10 +174,10 @@ fun DisputeChatDialog(
                             modifier = Modifier.align(Alignment.Center).padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("Could not load the conversation", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
-                            Text("Check your internet connection and try again.", fontSize = 13.sp, color = ColorTheme.textSecondary)
+                            Text(tr("Could not load the conversation"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+                            Text(tr("Check your internet connection and try again."), fontSize = 13.sp, color = ColorTheme.textSecondary)
                             Spacer(Modifier.height(10.dp))
-                            OutlinedButton(onClick = { loadFailed = false; reloadTick++ }) { Text("Try again") }
+                            OutlinedButton(onClick = { loadFailed = false; reloadTick++ }) { Text(tr("Try again")) }
                         }
                         t == null -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = ColorTheme.brand)
                         else -> LazyColumn(
@@ -194,11 +195,11 @@ fun DisputeChatDialog(
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("No messages yet", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+                                        Text(tr("No messages yet"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
                                         Text(
-                                            if (!t.isOpen) "This dispute is closed."
+                                            tr(if (!t.isOpen) "This dispute is closed."
                                             else if (isSellerView) "Tell Salog your side and add proof, like the parcel receipt."
-                                            else "Add anything that helps, like photos of what you received.",
+                                            else "Add anything that helps, like photos of what you received."),
                                             fontSize = 13.sp, color = ColorTheme.textSecondary,
                                             modifier = Modifier.padding(top = 2.dp, start = 24.dp, end = 24.dp),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -221,7 +222,7 @@ fun DisputeChatDialog(
                 val t = thread
                 if (t != null && !t.isOpen) {
                     Text(
-                        "This dispute is closed. You can no longer send messages.",
+                        tr("This dispute is closed. You can no longer send messages."),
                         color = ColorTheme.textSecondary, fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -233,7 +234,7 @@ fun DisputeChatDialog(
                                 photos.forEach { url ->
                                     Box {
                                         AsyncImage(
-                                            model = cleanUrl(url), contentDescription = "Attached photo",
+                                            model = cleanUrl(url), contentDescription = tr("Attached photo"),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(ColorTheme.surfaceVariant)
                                         )
@@ -245,7 +246,7 @@ fun DisputeChatDialog(
                                                     com.example.data.media.ImageUploader.deleteQuietly(repository, url)
                                                 },
                                             contentAlignment = Alignment.Center
-                                        ) { Icon(Icons.Default.Close, contentDescription = "Remove photo", tint = ColorTheme.onPrimary, modifier = Modifier.size(13.dp)) }
+                                        ) { Icon(Icons.Default.Close, contentDescription = tr("Remove photo"), tint = ColorTheme.onPrimary, modifier = Modifier.size(13.dp)) }
                                     }
                                 }
                                 if (uploading) Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
@@ -257,10 +258,10 @@ fun DisputeChatDialog(
                             IconButton(
                                 onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                 enabled = !uploading && photos.size < 3
-                            ) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Add photo", tint = ColorTheme.textSecondary) }
+                            ) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = tr("Add photo"), tint = ColorTheme.textSecondary) }
                             OutlinedTextField(
                                 value = text, onValueChange = { text = it.take(2000) },
-                                placeholder = { Text(if (isSellerView) "Tell your side…" else "Write a message…", fontSize = 14.sp) },
+                                placeholder = { Text(if (isSellerView) tr("Tell your side…") else tr("Write a message…"), fontSize = 14.sp) },
                                 modifier = Modifier.weight(1f), maxLines = 4,
                                 shape = RoundedCornerShape(22.dp),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -279,7 +280,7 @@ fun DisputeChatDialog(
                                         if (ok) { text = ""; photos = emptyList(); stagedPhotos.clear(); reloadTick++ }
                                         else Toast.makeText(
                                             context,
-                                            "Could not send. " + repository.lastActionError.ifBlank { "Check your connection and try again." },
+                                            com.example.util.tr("Could not send. " + repository.lastActionError.ifBlank { "Check your connection and try again." }),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -288,7 +289,7 @@ fun DisputeChatDialog(
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = ColorTheme.brand, contentColor = ColorTheme.onPrimary)
                             ) {
                                 if (sending) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
-                                else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                                else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send"))
                             }
                         }
                     }
@@ -305,7 +306,7 @@ private fun ComplaintCard(order: Order, thread: DisputeThread, isSellerView: Boo
         border = BorderStroke(1.dp, ColorTheme.border), modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (isSellerView) "The buyer's complaint" else "Your complaint", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ColorTheme.textSecondary)
+            Text(if (isSellerView) tr("The buyer's complaint") else tr("Your complaint"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ColorTheme.textSecondary)
             Text(thread.reason.ifBlank { order.disputeReason ?: "—" }, fontSize = 14.sp, color = ColorTheme.textPrimary, lineHeight = 19.sp)
             if (thread.evidenceUrls.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -316,7 +317,7 @@ private fun ComplaintCard(order: Order, thread: DisputeThread, isSellerView: Boo
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                     Icon(Icons.Default.Shield, contentDescription = null, tint = ColorTheme.brand, modifier = Modifier.size(16.dp))
                     Text(
-                        "Salog support reads this conversation and decides. The payment stays on hold until then, so nobody loses money while you talk.",
+                        tr("Salog support reads this conversation and decides. The payment stays on hold until then, so nobody loses money while you talk."),
                         fontSize = 12.sp, color = ColorTheme.textSecondary, lineHeight = 16.sp
                     )
                 }
@@ -335,7 +336,7 @@ private fun DecisionCard(thread: DisputeThread) {
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                if (ok) "Decision: payment released to the seller" else "Decision: buyer refunded",
+                if (ok) tr("Decision: payment released to the seller") else tr("Decision: buyer refunded"),
                 fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (ok) ColorTheme.successText else ColorTheme.infoText
             )
             Text(thread.resolutionNote, fontSize = 13.sp, color = ColorTheme.textPrimary)
@@ -346,7 +347,7 @@ private fun DecisionCard(thread: DisputeThread) {
 @Composable
 internal fun PhotoThumb(url: String, size: Int, onOpen: (String) -> Unit) {
     AsyncImage(
-        model = cleanUrl(url), contentDescription = "Photo",
+        model = cleanUrl(url), contentDescription = tr("Photo"),
         contentScale = ContentScale.Crop,
         modifier = Modifier.size(size.dp).clip(RoundedCornerShape(10.dp)).background(ColorTheme.border).clickable { onOpen(url) }
     )
@@ -368,7 +369,7 @@ internal fun MessageBubble(m: DisputeMessage, mine: Boolean, onOpenPhoto: (Strin
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
             if (isAdmin) Icon(Icons.Default.Shield, contentDescription = null, tint = ColorTheme.brand, modifier = Modifier.size(12.dp))
-            Text(if (mine) "You" else who, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (isAdmin) ColorTheme.brand else ColorTheme.textSecondary)
+            Text(if (mine) tr("You") else who, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (isAdmin) ColorTheme.brand else ColorTheme.textSecondary)
             Text(timeLabel(m.at), fontSize = 11.sp, color = ColorTheme.textMuted)
         }
         Surface(

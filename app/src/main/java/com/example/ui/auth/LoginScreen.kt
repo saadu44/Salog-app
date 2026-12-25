@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import com.example.util.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,9 +59,9 @@ fun LoginScreen(
     LaunchedEffect(uiState) {
         val state = uiState
         if (state is AuthUiState.Error) {
-            android.widget.Toast.makeText(context, state.message, android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, com.example.util.tr(state.message), android.widget.Toast.LENGTH_LONG).show()
             snackbarHostState.showSnackbar(
-                message = state.message,
+                message = com.example.util.tr(state.message),
                 duration = SnackbarDuration.Long
             )
         }
@@ -93,7 +94,7 @@ fun LoginScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
-                    contentDescription = "Salog Login",
+                    contentDescription = tr("Salog Login"),
                     tint = Color.White,
                     modifier = Modifier.size(36.dp)
                 )
@@ -103,7 +104,7 @@ fun LoginScreen(
 
             // Header and Subtitle
             Text(
-                text = "Welcome Back",
+                text = tr("Welcome Back"),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = ColorTheme.textPrimary,
@@ -113,7 +114,7 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Log in to your Salog account",
+                text = tr("Log in to your Salog account"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = ColorTheme.textSecondary,
                 textAlign = TextAlign.Center
@@ -148,7 +149,7 @@ fun LoginScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = sentMessage,
+                            text = tr(sentMessage),
                             color = SalogGreen,
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp,
@@ -160,7 +161,7 @@ fun LoginScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Dismiss",
+                                contentDescription = tr("Dismiss"),
                                 tint = SalogGreen,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -198,7 +199,7 @@ fun LoginScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = errorMessage ?: "",
+                                text = tr(errorMessage ?: ""),
                                 color = SalogRed,
                                 fontSize = 12.5.sp,
                                 lineHeight = 17.sp,
@@ -213,7 +214,7 @@ fun LoginScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Dismiss",
+                                    contentDescription = tr("Dismiss"),
                                     tint = SalogRed,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -245,8 +246,8 @@ fun LoginScreen(
                             email = it
                             localValidationError = null
                         },
-                        label = { Text("Email Address") },
-                        placeholder = { Text("your.email@example.com") },
+                        label = { Text(tr("Email Address")) },
+                        placeholder = { Text(tr("your.email@example.com")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Email,
@@ -281,8 +282,8 @@ fun LoginScreen(
                             password = it
                             localValidationError = null
                         },
-                        label = { Text("Password") },
-                        placeholder = { Text("Enter your password") },
+                        label = { Text(tr("Password")) },
+                        placeholder = { Text(tr("Enter your password")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
@@ -294,7 +295,7 @@ fun LoginScreen(
                             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                 Icon(
                                     imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
+                                    contentDescription = if (isPasswordVisible) tr("Hide password") else tr("Show password"),
                                     tint = ColorTheme.textSecondary
                                 )
                             }
@@ -334,7 +335,7 @@ fun LoginScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         Text(
-                            text = "Forgot Password?",
+                            text = tr("Forgot Password?"),
                             color = ColorTheme.primary,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -349,7 +350,7 @@ fun LoginScreen(
 
                     // Log In Button
                     GlowingButton(
-                        text = if (isLoading) "Signing In..." else "Log In",
+                        text = if (isLoading) tr("Signing In...") else tr("Log In"),
                         onClick = {
                             focusManager.clearFocus()
                             submitLogin(
@@ -380,12 +381,12 @@ fun LoginScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Don't have an account? ",
+                    text = tr("Don't have an account? "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = ColorTheme.textSecondary
                 )
                 Text(
-                    text = "Sign Up",
+                    text = tr("Sign Up"),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = ColorTheme.primary,
@@ -441,7 +442,7 @@ fun ForgotPasswordDialog(
                     tint = ColorTheme.textMuted
                 )
                 Text(
-                    text = "Reset Password",
+                    text = tr("Reset Password"),
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
@@ -453,7 +454,7 @@ fun ForgotPasswordDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Enter your registered email address and we'll send you a link to reset your password.",
+                    text = tr("Enter your registered email address and we'll send you a link to reset your password."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = ColorTheme.textSecondary
                 )
@@ -464,8 +465,8 @@ fun ForgotPasswordDialog(
                         emailInput = it
                         inputError = null
                     },
-                    label = { Text("Email Address") },
-                    placeholder = { Text("your.email@example.com") },
+                    label = { Text(tr("Email Address")) },
+                    placeholder = { Text(tr("your.email@example.com")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -494,12 +495,12 @@ fun ForgotPasswordDialog(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.testTag("btn_send_reset_link")
             ) {
-                Text("Send Reset Link")
+                Text(tr("Send Reset Link"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = ColorTheme.textSecondary)
+                Text(tr("Cancel"), color = ColorTheme.textSecondary)
             }
         },
         shape = RoundedCornerShape(16.dp),

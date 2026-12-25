@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -230,6 +231,10 @@ private fun swatchColorFor(value: String): Color {
  *  Picked from [NAMED_SWATCH_COLORS] so a preset's dot and the same value typed later always match. */
 private val PRESET_COLORS = listOf("Black", "White", "Red", "Blue", "Green", "Yellow", "Pink", "Purple", "Orange", "Brown", "Grey", "Gold")
 
+/** A colour from [PRESET_COLORS] is kept in English on the listing and shown in the app's language (25 Dec 2026); a value
+ *  the seller typed themselves is shown as they wrote it. */
+internal fun shownColorValue(value: String): String = if (value in PRESET_COLORS) tr(value) else value
+
 /** [photoUrl] is one of the listing's own photo URLs the seller tagged as "this is what this
  *  colour looks like" (see [ProductVariants.images]) - shown instead of a flat colour swatch
  *  whenever one was provided, null/blank falls back to the flat swatch. */
@@ -259,13 +264,13 @@ private fun ColorSwatchChip(value: String, photoUrl: String? = null, selected: B
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            value,
+            shownColorValue(value),
             fontSize = 10.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) com.example.ui.theme.ColorTheme.brand else Color(0xFF4B5563)
+            color = if (selected) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.textSecondary
         )
     }
 }
@@ -275,14 +280,14 @@ private fun OptionPillChip(value: String, selected: Boolean, onClick: () -> Unit
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) com.example.ui.theme.ColorTheme.brand else Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.3.dp, if (selected) com.example.ui.theme.ColorTheme.brand else Color(0xFFD1D5DB))
+        color = if (selected) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.3.dp, if (selected) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.borderStrong)
     ) {
         Box(
             modifier = Modifier.defaultMinSize(minWidth = 46.dp).padding(horizontal = 14.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else Color(0xFF1F2937))
+            Text(shownColorValue(value), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else com.example.ui.theme.ColorTheme.textPrimary)
         }
     }
 }
@@ -300,13 +305,13 @@ private fun ComboBadges(key: String, modifier: Modifier = Modifier) {
     }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         parts.forEach { (attrName, value) ->
-            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF3F4F6)) {
+            Surface(shape = RoundedCornerShape(8.dp), color = com.example.ui.theme.ColorTheme.surfaceVariant) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                     if (isColorAttr(attrName)) {
                         Box(modifier = Modifier.size(11.dp).clip(CircleShape).background(swatchColorFor(value)).border(0.5.dp, Color(0x33000000), CircleShape))
                         Spacer(Modifier.width(5.dp))
                     }
-                    Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
+                    Text(shownColorValue(value), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = com.example.ui.theme.ColorTheme.textPrimary)
                 }
             }
         }
@@ -344,7 +349,7 @@ private fun ColorSizeRow(
             )
         } else {
             Box(modifier = Modifier.width(84.dp), contentAlignment = Alignment.Center) {
-                Text("Not offered", fontSize = 10.5.sp, color = Color(0xFF9CA3AF), textAlign = TextAlign.Center)
+                Text(tr("Not offered"), fontSize = 10.5.sp, color = Color(0xFF9CA3AF), textAlign = TextAlign.Center)
             }
         }
     }
@@ -366,7 +371,7 @@ private fun ColorStockGroup(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(Color.White).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
+            .background(com.example.ui.theme.ColorTheme.surface).border(1.dp, com.example.ui.theme.ColorTheme.border, RoundedCornerShape(12.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -407,11 +412,11 @@ private fun ColorStockGroup(
 private fun VariantSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFF9FAFB)).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
+            .background(com.example.ui.theme.ColorTheme.background).border(1.dp, com.example.ui.theme.ColorTheme.border, RoundedCornerShape(12.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+        Text(tr(title), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
         content()
     }
 }
@@ -557,8 +562,8 @@ private fun AddValueRow(placeholder: String, colors: TextFieldColors, label: Str
         OutlinedTextField(
             value = text,
             onValueChange = { if (it.length <= 200) text = it },
-            label = { Text(label) },
-            placeholder = { Text(placeholder) },
+            label = { Text(tr(label)) },
+            placeholder = { Text(tr(placeholder)) },
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(10.dp),
             colors = colors,
@@ -567,7 +572,7 @@ private fun AddValueRow(placeholder: String, colors: TextFieldColors, label: Str
             keyboardActions = KeyboardActions(onDone = { commit() })
         )
         FilledIconButton(onClick = { commit() }, modifier = Modifier.size(44.dp)) {
-            Icon(Icons.Default.Add, contentDescription = "Add choice")
+            Icon(Icons.Default.Add, contentDescription = tr("Add choice"))
         }
     }
 }
@@ -575,11 +580,11 @@ private fun AddValueRow(placeholder: String, colors: TextFieldColors, label: Str
 /** A removable chip for a plain (non-colour) value, e.g. one Size. */
 @Composable
 private fun PlainValueChip(value: String, onRemove: () -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD1D5DB))) {
+    Surface(shape = RoundedCornerShape(16.dp), color = com.example.ui.theme.ColorTheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.ColorTheme.borderStrong)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp)) {
             Text(value, fontSize = 12.5.sp)
             IconButton(onClick = onRemove, modifier = Modifier.size(20.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Remove $value", modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Close, contentDescription = tr("Remove $value"), modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -593,15 +598,15 @@ private fun PickerTriggerBox(icon: androidx.compose.ui.graphics.vector.ImageVect
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(60.dp)) {
         Box(
             modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
-                .background(if (active) com.example.ui.theme.ColorTheme.brand.copy(alpha = 0.12f) else Color(0xFFF3F4F6))
-                .border(1.5.dp, if (active) com.example.ui.theme.ColorTheme.brand else Color(0xFFD1D5DB), RoundedCornerShape(12.dp))
+                .background(if (active) com.example.ui.theme.ColorTheme.brand.copy(alpha = 0.12f) else com.example.ui.theme.ColorTheme.surfaceVariant)
+                .border(1.5.dp, if (active) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.borderStrong, RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp), tint = if (active) com.example.ui.theme.ColorTheme.brand else Color(0xFF6B7280))
+            Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp), tint = if (active) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.textSecondary)
         }
         Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (active) com.example.ui.theme.ColorTheme.brand else Color(0xFF4B5563))
+        Text(tr(label), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (active) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.textSecondary)
     }
 }
 
@@ -613,8 +618,8 @@ private fun ColorChip(value: String, photoUrl: String?, active: Boolean, onSelec
     Surface(
         onClick = onSelect,
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        border = androidx.compose.foundation.BorderStroke(if (active) 2.dp else 1.dp, if (active) com.example.ui.theme.ColorTheme.brand else Color(0xFFD1D5DB))
+        color = com.example.ui.theme.ColorTheme.surface,
+        border = androidx.compose.foundation.BorderStroke(if (active) 2.dp else 1.dp, if (active) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.borderStrong)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 5.dp, bottom = 5.dp)) {
             Box(
@@ -634,7 +639,7 @@ private fun ColorChip(value: String, photoUrl: String?, active: Boolean, onSelec
             Spacer(Modifier.width(6.dp))
             Text(value, fontSize = 12.5.sp)
             IconButton(onClick = onRemove, modifier = Modifier.size(20.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Remove $value", modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Close, contentDescription = tr("Remove $value"), modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -650,18 +655,18 @@ private fun ColorPhotoPicker(
     onClearAssigned: () -> Unit,
     onClose: () -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E7EB))) {
+    Surface(shape = RoundedCornerShape(10.dp), color = com.example.ui.theme.ColorTheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border)) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tap a photo to use for \"$forValue\"", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(tr("Tap a photo to use for \"$forValue\""), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             if (availablePhotos.isEmpty()) {
-                Text("Add photos above first, then come back here to pick one for this colour.", fontSize = 11.5.sp, color = Color(0xFF6B7280))
+                Text(tr("Add photos above first, then come back here to pick one for this colour."), fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     availablePhotos.forEach { photo ->
                         val isPicked = assigned == photo
                         Box(
                             modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
-                                .border(if (isPicked) 2.5.dp else 1.dp, if (isPicked) com.example.ui.theme.ColorTheme.brand else Color(0xFFD1D5DB), RoundedCornerShape(8.dp))
+                                .border(if (isPicked) 2.5.dp else 1.dp, if (isPicked) com.example.ui.theme.ColorTheme.brand else com.example.ui.theme.ColorTheme.borderStrong, RoundedCornerShape(8.dp))
                                 .clickable { onPick(photo) }
                         ) {
                             coil.compose.AsyncImage(
@@ -677,11 +682,11 @@ private fun ColorPhotoPicker(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (assigned != null) {
                     TextButton(onClick = onClearAssigned, contentPadding = PaddingValues(0.dp)) {
-                        Text("Use plain colour instead", fontSize = 12.sp)
+                        Text(tr("Use plain colour instead"), fontSize = 12.sp)
                     }
                 }
                 TextButton(onClick = onClose, contentPadding = PaddingValues(0.dp)) {
-                    Text("Close", fontSize = 12.sp)
+                    Text(tr("Close"), fontSize = 12.sp)
                 }
             }
         }
@@ -706,18 +711,18 @@ private fun NewColorFromPhotoPicker(
     onConfirm: () -> Unit,
     onDone: () -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF9FAFB), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E7EB))) {
+    Surface(shape = RoundedCornerShape(12.dp), color = com.example.ui.theme.ColorTheme.background, border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border)) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (pendingPhoto == null) {
-                Text("Tap a photo to add a colour for it - tap as many as you need, one at a time.", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Tap a photo to add a colour for it - tap as many as you need, one at a time."), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 if (availablePhotos.isEmpty()) {
-                    Text("Add photos above first, then come back here to pick one.", fontSize = 11.5.sp, color = Color(0xFF6B7280))
+                    Text(tr("Add photos above first, then come back here to pick one."), fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         availablePhotos.forEach { photo ->
                             Box(
                                 modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, Color(0xFFD1D5DB), RoundedCornerShape(8.dp))
+                                    .border(1.dp, com.example.ui.theme.ColorTheme.borderStrong, RoundedCornerShape(8.dp))
                                     .clickable { onPickPhoto(photo) }
                             ) {
                                 coil.compose.AsyncImage(
@@ -731,7 +736,7 @@ private fun NewColorFromPhotoPicker(
                                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(Color(0x66000000)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Check, contentDescription = "Already used", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Default.Check, contentDescription = tr("Already used"), tint = Color.White, modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
@@ -739,10 +744,10 @@ private fun NewColorFromPhotoPicker(
                     }
                 }
                 TextButton(onClick = onDone, contentPadding = PaddingValues(0.dp)) {
-                    Text("Done adding colours", fontSize = 12.sp)
+                    Text(tr("Done adding colours"), fontSize = 12.sp)
                 }
             } else {
-                Text("What colour is this?", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("What colour is this?"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))) {
                         coil.compose.AsyncImage(
@@ -755,7 +760,7 @@ private fun NewColorFromPhotoPicker(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { if (it.length <= 24) onChangeName(it) },
-                        placeholder = { Text("e.g. Maroon") },
+                        placeholder = { Text(tr("e.g. Maroon")) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         colors = colors,
@@ -764,10 +769,10 @@ private fun NewColorFromPhotoPicker(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     TextButton(onClick = onConfirm, contentPadding = PaddingValues(0.dp), enabled = name.trim().isNotEmpty()) {
-                        Text("Add", fontSize = 12.sp)
+                        Text(tr("Add"), fontSize = 12.sp)
                     }
                     TextButton(onClick = onChoosePhotoAgain, contentPadding = PaddingValues(0.dp)) {
-                        Text("Choose a different photo", fontSize = 12.sp)
+                        Text(tr("Choose a different photo"), fontSize = 12.sp)
                     }
                 }
             }
@@ -782,7 +787,7 @@ private fun NewColorFromPhotoPicker(
 private fun OtherOptionRow(row: VariantAttrRow, colors: TextFieldColors, onRemove: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFF9FAFB)).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
+            .background(com.example.ui.theme.ColorTheme.background).border(1.dp, com.example.ui.theme.ColorTheme.border, RoundedCornerShape(12.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -790,15 +795,15 @@ private fun OtherOptionRow(row: VariantAttrRow, colors: TextFieldColors, onRemov
             OutlinedTextField(
                 value = row.name,
                 onValueChange = { if (it.length <= 30) row.name = it },
-                label = { Text("Option name") },
-                placeholder = { Text("e.g. Material") },
+                label = { Text(tr("Option name")) },
+                placeholder = { Text(tr("e.g. Material")) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(10.dp),
                 colors = colors,
                 singleLine = true
             )
             IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Close, contentDescription = "Remove option")
+                Icon(Icons.Default.Close, contentDescription = tr("Remove option"))
             }
         }
         AddValueRow(placeholder = "e.g. Leather", colors = colors) { v ->
@@ -858,9 +863,9 @@ fun VariantsEditor(
     var newColorNameForPhoto by remember { mutableStateOf("") }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Options", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(tr("Options"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Text(
-            "Optional. Add sizes and/or colours below - leave both empty to sell with one overall stock count instead.",
+            tr("Optional. Add sizes and/or colours below - leave both empty to sell with one overall stock count instead."),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -908,9 +913,9 @@ fun VariantsEditor(
                 )
             }
             if (showColorPicker) {
-                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF9FAFB), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E7EB))) {
+                Surface(shape = RoundedCornerShape(12.dp), color = com.example.ui.theme.ColorTheme.background, border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border)) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Tap a colour to add it.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Tap a colour to add it."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PRESET_COLORS.forEach { preset ->
                                 val existing = state.colorValues.firstOrNull { it.equals(preset, ignoreCase = true) }
@@ -978,7 +983,7 @@ fun VariantsEditor(
                 }
             }
             if (state.colorValues.isNotEmpty()) {
-                Text("Your colours - tap one to give it a photo above.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Your colours - tap one to give it a photo above."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.colorValues.forEachIndexed { vi, v ->
                         ColorChip(
@@ -1007,7 +1012,7 @@ fun VariantsEditor(
             TextButton(onClick = { showOtherOptions = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Add another option (e.g. Material)", fontSize = 13.sp)
+                Text(tr("Add another option (e.g. Material)"), fontSize = 13.sp)
             }
         } else {
             state.otherRows.forEachIndexed { index, row ->
@@ -1024,7 +1029,7 @@ fun VariantsEditor(
             ) {
                 Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(if (state.otherRows.isEmpty()) "Add another option" else "Add one more option", fontSize = 13.sp)
+                Text(if (state.otherRows.isEmpty()) tr("Add another option") else tr("Add one more option"), fontSize = 13.sp)
             }
         }
 
@@ -1038,16 +1043,16 @@ fun VariantsEditor(
         if (previewAttrs.isNotEmpty()) {
             val keys = ProductVariants(previewAttrs, emptyMap()).allKeys()
             if (keys.size > 60) {
-                Text("That's ${keys.size} combinations in total - please use fewer choices (60 max).", color = Color(0xFFDC2626), fontSize = 12.sp)
+                Text(tr("That's ${keys.size} combinations in total - please use fewer choices (60 max)."), color = Color(0xFFDC2626), fontSize = 12.sp)
             } else if (state.sizeValues.isNotEmpty() && state.colorValues.isNotEmpty() && readyOther.isEmpty()) {
                 // The common case: Size and Color are both set (nothing else) - group the stock
                 // entry by colour, with a switch per size, so which sizes belong to which colour is
                 // clear at a glance instead of one long flat list of every Size x Color pair.
                 val sizeName = state.sizeAttrName.trim().ifBlank { "Size" }
                 val colorName = state.colorAttrName.trim().ifBlank { "Color" }
-                Text("Stock per combination", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(tr("Stock per combination"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(
-                    "Turn off a size under a colour that doesn't come in it.",
+                    tr("Turn off a size under a colour that doesn't come in it."),
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1065,7 +1070,7 @@ fun VariantsEditor(
                     }
                 }
             } else {
-                Text("Stock per combination", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(tr("Stock per combination"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 keys.forEach { key ->
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ComboBadges(key = key, modifier = Modifier.weight(1f))
@@ -1082,7 +1087,7 @@ fun VariantsEditor(
                 }
             }
         }
-        if (error != null) Text(error, color = Color(0xFFDC2626), fontSize = 12.sp)
+        if (error != null) Text(tr(error), color = Color(0xFFDC2626), fontSize = 12.sp)
     }
 }
 
@@ -1155,10 +1160,10 @@ fun AddVariantToCartSheet(
             Spacer(Modifier.height(16.dp))
             if (key != null) {
                 if (available <= 0) {
-                    Text("Out of stock for this choice.", color = Color(0xFFDC2626), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Out of stock for this choice."), color = Color(0xFFDC2626), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Quantity", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(tr("Quantity"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             IconButton(onClick = { if (qty > 1) qty-- }, enabled = qty > 1) { Icon(Icons.Default.Remove, null) }
                             Text("$qty", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -1170,7 +1175,7 @@ fun AddVariantToCartSheet(
                         onClick = { onAdd(key, qty) },
                         modifier = Modifier.fillMaxWidth().textHeight(48.dp),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Add to cart", fontWeight = FontWeight.Bold) }
+                    ) { Text(tr("Add to cart"), fontWeight = FontWeight.Bold) }
                 }
             }
         }

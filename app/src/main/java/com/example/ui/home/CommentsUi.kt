@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import com.example.util.tr
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -97,7 +98,7 @@ fun CommentItem(
     // real commenter's id otherwise. A comment thread is exactly the long-lived, reopened case this
     // stale-snapshot fix targets (see AuthorAvatarCache's own doc comment).
     val authorName = if (postedAsPage) com.example.ui.components.rememberAuthorName(comment.authorPageId, comment.authorPageName.ifBlank { "Page" }, true)
-        else com.example.ui.components.rememberAuthorName(comment.authorId, comment.authorName.ifBlank { "Salog Member" })
+        else com.example.ui.components.rememberAuthorName(comment.authorId, comment.authorName.ifBlank { tr("Salog Member") })
     val avatarUrl = if (postedAsPage) com.example.ui.components.rememberAuthorAvatar(comment.authorPageId, comment.authorPageAvatar, true)
         else com.example.ui.components.rememberAuthorAvatar(comment.authorId, comment.authorAvatar)
     val avatarSize = if (isReply) 28.dp else 36.dp
@@ -145,13 +146,13 @@ fun CommentItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(text = formatRelativeFeedTime(comment.timestamp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(text = com.example.util.shownAge(formatRelativeFeedTime(comment.timestamp)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    text = "Reply", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = tr("Reply"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable { onReply() }.padding(vertical = 6.dp)
                 )
                 if (canDelete) Text(
-                    text = "Delete", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = tr("Delete"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable { onDelete() }.padding(vertical = 6.dp)
                 )
                 Spacer(modifier = Modifier.weight(1f))
@@ -162,7 +163,7 @@ fun CommentItem(
                 ) {
                     Icon(
                         imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Like comment",
+                        contentDescription = tr("Like comment"),
                         tint = if (liked) SalogRed else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
@@ -204,7 +205,7 @@ fun LazyListScope.commentThreadItems(
                     val open = t.root.id in ui.expanded
                     if (!open) {
                         Text(
-                            text = "View ${t.replies.size} ${if (t.replies.size == 1) "reply" else "replies"}",
+                            text = tr("View ${t.replies.size} ${if (t.replies.size == 1) "reply" else "replies"}"),
                             fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SalogPurplePrimary,
                             modifier = Modifier.padding(start = 52.dp).clickable { ui.toggle(t.root.id) }.padding(vertical = 8.dp)
                         )
@@ -225,7 +226,7 @@ fun LazyListScope.commentThreadItems(
                             }
                         }
                         Text(
-                            text = "Hide replies", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                            text = tr("Hide replies"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 52.dp).clickable { ui.toggle(t.root.id) }.padding(vertical = 8.dp)
                         )
@@ -266,7 +267,7 @@ fun CommentComposer(
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
-                    "Commenting as ${activePage.name}",
+                    tr("Commenting as ${activePage.name}"),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = SalogPurplePrimary
@@ -280,14 +281,14 @@ fun CommentComposer(
             ) {
                 val replyToNameLive = if (reply.authorPageId.isNotBlank())
                     com.example.ui.components.rememberAuthorName(reply.authorPageId, reply.authorPageName.ifBlank { "Page" }, true)
-                    else com.example.ui.components.rememberAuthorName(reply.authorId, reply.authorName.ifBlank { "Salog Member" })
+                    else com.example.ui.components.rememberAuthorName(reply.authorId, reply.authorName.ifBlank { tr("Salog Member") })
                 Text(
-                    text = "Replying to $replyToNameLive",
+                    text = tr("Replying to $replyToNameLive"),
                     fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f), maxLines = 1
                 )
                 IconButton(onClick = { ui.replyTo = null }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Cancel reply", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Close, contentDescription = tr("Cancel reply"), modifier = Modifier.size(16.dp))
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -296,7 +297,7 @@ fun CommentComposer(
             OutlinedTextField(
                 value = text,
                 onValueChange = { onTextChange(it.take(1000)) },
-                placeholder = { Text(if (reply != null) "Write a reply..." else "Write a comment...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) },
+                placeholder = { Text(if (reply != null) tr("Write a reply...") else tr("Write a comment..."), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) },
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("comment_input_field"),
                 maxLines = 4,
@@ -313,7 +314,7 @@ fun CommentComposer(
             ) {
                 if (sending) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                 else Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
+                    imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send"),
                     tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)
                 )
             }
@@ -327,10 +328,10 @@ fun DeleteCommentDialog(ui: CommentsUiState, replyCount: Int, onConfirm: (Commen
     val target = ui.pendingDelete ?: return
     AlertDialog(
         onDismissRequest = { ui.pendingDelete = null },
-        title = { Text("Delete this comment?") },
-        text = { Text(if (target.parentId.isBlank() && replyCount > 0) "The $replyCount ${if (replyCount == 1) "reply" else "replies"} under it will be deleted too." else "This cannot be undone.") },
-        confirmButton = { TextButton(onClick = { ui.pendingDelete = null; onConfirm(target) }) { Text("Delete", color = SalogRed) } },
-        dismissButton = { TextButton(onClick = { ui.pendingDelete = null }) { Text("Cancel") } }
+        title = { Text(tr("Delete this comment?")) },
+        text = { Text(if (target.parentId.isBlank() && replyCount > 0) tr("The $replyCount ${if (replyCount == 1) "reply" else "replies"} under it will be deleted too.") else tr("This cannot be undone.")) },
+        confirmButton = { TextButton(onClick = { ui.pendingDelete = null; onConfirm(target) }) { Text(tr("Delete"), color = SalogRed) } },
+        dismissButton = { TextButton(onClick = { ui.pendingDelete = null }) { Text(tr("Cancel")) } }
     )
 }
 
@@ -348,7 +349,7 @@ suspend fun sendCommentFrom(
     val target = ui.replyTo
     val r = repository.addComment(postId, text, target)
     if (r.isFailure) {
-        Toast.makeText(context, r.exceptionOrNull()?.message ?: "Could not send. Try again.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, com.example.util.tr(r.exceptionOrNull()?.message ?: "Could not send. Try again."), Toast.LENGTH_LONG).show()
         return null
     }
     if (target != null) ui.open(target.parentId.ifBlank { target.id })
@@ -430,10 +431,10 @@ fun CommentsSheet(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = "Comments (${shown.distinctBy { it.id }.count { it.parentId.isBlank() || shown.any { c -> c.id == it.parentId } }})",
+                    text = tr("Comments (${shown.distinctBy { it.id }.count { it.parentId.isBlank() || shown.any { c -> c.id == it.parentId } }})"),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
                 )
-                IconButton(onClick = onDismiss) { Icon(imageVector = Icons.Default.Close, contentDescription = "Close") }
+                IconButton(onClick = onDismiss) { Icon(imageVector = Icons.Default.Close, contentDescription = tr("Close")) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
@@ -444,7 +445,7 @@ fun CommentsSheet(
                             imageVector = Icons.Default.ChatBubbleOutline, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), modifier = Modifier.size(36.dp)
                         )
-                        Text(text = "No comments yet. Start the conversation!", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text(text = tr("No comments yet. Start the conversation!"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 13.sp)
                     }
                 }
             } else {
@@ -507,7 +508,7 @@ fun CommentsSheet(
             onReport = { reason ->
                 coroutineScope.launch {
                     val ok = repository.reportComment(c, reason)
-                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) tr("Thank you. Our team will review it.") else tr("Could not send the report. Check your internet and try again."), Toast.LENGTH_LONG).show()
                 }
             },
             onBlock = { blockFor = c },
@@ -518,18 +519,18 @@ fun CommentsSheet(
     blockFor?.let { c ->
         AlertDialog(
             onDismissRequest = { blockFor = null },
-            title = { Text("Block ${c.authorName.ifBlank { "this person" }}?") },
-            text = { Text("You will no longer see their posts and comments, and you will not get their chat messages. You can unblock them later.") },
+            title = { Text(tr("Block ${c.authorName.ifBlank { "this person" }}?")) },
+            text = { Text(tr("You will no longer see their posts and comments, and you will not get their chat messages. You can unblock them later.")) },
             confirmButton = {
                 TextButton(onClick = {
                     blockFor = null
                     coroutineScope.launch {
                         val ok = myId.isNotBlank() && try { com.example.data.groups.BlockList.block(myId, c.authorId); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { false }
-                        Toast.makeText(context, if (ok) "Blocked. Their posts and comments are hidden." else "Could not block. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, if (ok) tr("Blocked. Their posts and comments are hidden.") else tr("Could not block. Check your internet and try again."), Toast.LENGTH_LONG).show()
                     }
-                }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr("Block"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { blockFor = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { blockFor = null }) { Text(tr("Cancel")) } }
         )
     }
 }

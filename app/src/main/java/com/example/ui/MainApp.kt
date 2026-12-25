@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -107,32 +108,6 @@ fun MainApp(
     var currentScreen by remember(initialScreen) { mutableStateOf(startingScreen) }
     var videosStartPostId by remember { mutableStateOf<String?>(null) }
 
-    // The OS's own status bar (clock/signal/battery strip up top) and navigation bar (the
-    // gesture/button strip down at the very bottom, below our own bottom bar) are outside
-    // Compose's layout - fillMaxSize() can't paint under them. On most phones the video feed
-    // draws edge-to-edge and nothing shows through, but not every phone allows that, so both
-    // strips are set dark explicitly while on the Videos tab - otherwise either one can show as
-    // a bright white break at the top or bottom of an otherwise dark, full-screen video. They're
-    // set to the exact same pure black as the app's own bottom bar on that tab (not just "a dark
-    // colour"), so all three strips read as one solid black instead of visibly different shades.
-    // Leaving the tab restores them to whatever the app's own light/dark setting already uses
-    // elsewhere.
-    val systemBarsView = LocalView.current
-    LaunchedEffect(currentScreen, isDarkMode) {
-        try {
-            var ctx: android.content.Context? = systemBarsView.context
-            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
-            val window = (ctx as? android.app.Activity)?.window ?: return@LaunchedEffect
-            val isVideos = currentScreen == SalogScreen.VIDEOS
-            val useDark = isVideos || isDarkMode
-            val barColor = (if (isVideos) Color.Black else if (isDarkMode) ColorTheme.darkSurface else ColorTheme.surface).toArgb()
-            window.statusBarColor = barColor
-            window.navigationBarColor = barColor
-            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, systemBarsView)
-            insetsController.isAppearanceLightStatusBars = !useDark
-            insetsController.isAppearanceLightNavigationBars = !useDark
-        } catch (_: Throwable) {}
-    }
     val screenStack = remember(initialScreen) {
         mutableStateListOf<SalogScreen>().apply {
             add(SalogScreen.HOME)
@@ -268,7 +243,7 @@ fun MainApp(
             com.example.ui.videos.VideoLaunch.pendingLink.value = null
             val post = repository.fetchVideoPost(id)
             if (post != null) { com.example.ui.videos.VideoLaunch.opened = post; videosStartPostId = id }
-            else android.widget.Toast.makeText(videoLinkContext, "That video is not available", android.widget.Toast.LENGTH_SHORT).show()
+            else android.widget.Toast.makeText(videoLinkContext, tr("That video is not available"), android.widget.Toast.LENGTH_SHORT).show()
             navigateTo(SalogScreen.VIDEOS)
         }
     }
@@ -279,7 +254,7 @@ fun MainApp(
             if (id == null) return@collect
             com.example.ui.videos.VideoLaunch.pendingPostLink.value = null
             if (repository.fetchPost(id) != null) { selectedPostId = id; navigateTo(SalogScreen.POST_DETAIL) }
-            else android.widget.Toast.makeText(videoLinkContext, "That post is not available", android.widget.Toast.LENGTH_SHORT).show()
+            else android.widget.Toast.makeText(videoLinkContext, tr("That post is not available"), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -343,6 +318,40 @@ fun MainApp(
         SalogScreen.CHAT,
         SalogScreen.PROFILE
     )
+
+    // The OS's own status bar (clock/signal/battery strip up top) and navigation bar (the
+    // gesture/button strip down at the very bottom, below our own bottom bar) are outside
+    // Compose's layout - fillMaxSize() can't paint under them. On most phones the video feed
+    // draws edge-to-edge and nothing shows through, but not every phone allows that, so both
+    // strips are set dark explicitly while on the Videos tab - otherwise either one can show as
+    // a bright white break at the top or bottom of an otherwise dark, full-screen video. They're
+    // set to the exact same pure black as the app's own bottom bar on that tab (not just "a dark
+    // colour"), so all three strips read as one solid black instead of visibly different shades.
+    // Leaving the tab restores them to whatever the app's own light/dark setting already uses
+    // elsewhere.
+    // The phone's own strips (clock and battery up top, its buttons below) match what is next to them: black on Videos,
+    // the white (dark at night) of the bars everywhere else.
+    val systemBarsView = LocalView.current
+    val bandOnTop = false
+    LaunchedEffect(currentScreen, isDarkMode, bandOnTop) {
+        try {
+            var ctx: android.content.Context? = systemBarsView.context
+            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+            val window = (ctx as? android.app.Activity)?.window ?: return@LaunchedEffect
+            val isVideos = currentScreen == SalogScreen.VIDEOS
+            val statusColor = when {
+                isVideos -> Color.Black
+                bandOnTop -> ColorTheme.band
+                else -> ColorTheme.surface
+            }
+            val navColor = if (isVideos) Color.Black else ColorTheme.surface
+            window.statusBarColor = statusColor.toArgb()
+            window.navigationBarColor = navColor.toArgb()
+            val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, systemBarsView)
+            insetsController.isAppearanceLightStatusBars = !(isVideos || bandOnTop || isDarkMode)
+            insetsController.isAppearanceLightNavigationBars = !(isVideos || isDarkMode)
+        } catch (_: Throwable) {}
+    }
 
     // Scroll-away header, like X: scrolling down the feed slides it out of view to give the
     // content more room; scrolling back up brings it straight back. 1f = fully shown, 0f = fully
@@ -488,7 +497,7 @@ fun MainApp(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                MaintenanceBanner(text = pausedWords.joinToString(" and ").replaceFirstChar { it.uppercase() } + " are paused for a short while. Everything else works as usual.")
+                MaintenanceBanner(text = pausedWords.joinToString(" and ").replaceFirstChar { it.uppercase() } + " are paused for a short while. Everything else works as usual.")   // said in the language by MaintenanceBanner (whole sentences in i18n)
             }
             // Always visible while a Page is active, on every tab, so identity is never ambiguous.
             AnimatedVisibility(
@@ -951,7 +960,7 @@ fun SalogBottomBar(
                     Box {
                         Icon(
                             imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
+                            contentDescription = tr(item.label),
                             tint = itemColor,
                             modifier = Modifier.size(22.dp)
                         )
@@ -975,7 +984,7 @@ fun SalogBottomBar(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = item.label,
+                        text = tr(item.label),
                         color = itemColor,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 10.sp
@@ -1010,7 +1019,7 @@ private fun ActingAsPageBanner(page: SalogPage, onSwitchBack: () -> Unit) {
         ) {
             Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(16.dp))
             Text(
-                "Acting as ${page.name}",
+                tr("Acting as ${page.name}"),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 color = ColorTheme.primary,
@@ -1019,7 +1028,7 @@ private fun ActingAsPageBanner(page: SalogPage, onSwitchBack: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = onSwitchBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                Text("Switch back", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ColorTheme.primary)
+                Text(tr("Switch back"), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ColorTheme.primary)
             }
         }
     }
@@ -1035,16 +1044,16 @@ private fun FeatureTemporarilyUnavailableBlock(onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(ColorTheme.background), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Text(
-                "Temporarily unavailable",
+                tr("Temporarily unavailable"),
                 color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "This part of Salog is briefly turned off. Please check back soon.",
+                tr("This part of Salog is briefly turned off. Please check back soon."),
                 color = ColorTheme.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = onBack) { Text("Go back") }
+            OutlinedButton(onClick = onBack) { Text(tr("Go back")) }
         }
     }
 }
@@ -1065,19 +1074,19 @@ private fun PersonalOnlyBlock(walletOnly: Boolean, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(ColorTheme.background), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Text(
-                if (walletOnly) "This is for the Page's owner only" else "This needs the Page's owner or an admin",
+                tr(if (walletOnly) "This is for the Page's owner only" else "This needs the Page's owner or an admin"),
                 color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (walletOnly)
+                tr(if (walletOnly)
                     "Wallet shows the owner's own balance and bank details, so only they can open it while acting as the Page. Switch back to Personal (from the account switcher on Profile) to see your own account."
                 else
-                    "Selling and managing orders for this Page needs the owner or an admin on its team. Ask one of them, or ask the owner to make you an admin from the Page's Manage Team screen. Switch back to Personal (from the account switcher on Profile) to see your own account.",
+                    "Selling and managing orders for this Page needs the owner or an admin on its team. Ask one of them, or ask the owner to make you an admin from the Page's Manage Team screen. Switch back to Personal (from the account switcher on Profile) to see your own account."),
                 color = ColorTheme.textSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = onBack) { Text("Go back") }
+            OutlinedButton(onClick = onBack) { Text(tr("Go back")) }
         }
     }
 }
@@ -1106,12 +1115,12 @@ fun MaintenanceBanner(
         ) {
             Icon(
                 imageVector = Icons.Default.Warning,
-                contentDescription = "Maintenance Warning",
+                contentDescription = tr("Maintenance Warning"),
                 tint = Color(0xFFD39E00),
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = text,
+                text = tr(text),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF856404),
@@ -1148,11 +1157,11 @@ fun AppClosedScreen(message: String) {
                 Icon(Icons.Default.Schedule, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(42.dp))
             }
             Spacer(Modifier.height(22.dp))
-            Text("Salog is closed for now", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary,
+            Text(tr("Salog is closed for now"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             Text(
-                message.ifBlank { "We will be back soon. Your account, your money and your messages are safe. This screen goes away by itself when Salog opens again." },
+                tr(message.ifBlank { "We will be back soon. Your account, your money and your messages are safe. This screen goes away by itself when Salog opens again." }),
                 fontSize = 14.sp, lineHeight = 21.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -1177,10 +1186,10 @@ fun UpdateRequiredScreen(message: String, updateUrl: String) {
                 Icon(Icons.Default.SystemUpdate, null, tint = com.example.ui.theme.ColorTheme.brand, modifier = Modifier.size(42.dp))
             }
             Spacer(Modifier.height(22.dp))
-            Text("Update required", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary)
+            Text(tr("Update required"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.ColorTheme.textPrimary)
             Spacer(Modifier.height(10.dp))
             Text(
-                message.ifBlank { "This version of Salog is too old. Please install the latest version to keep buying, selling and chatting safely." },
+                tr(message.ifBlank { "This version of Salog is too old. Please install the latest version to keep buying, selling and chatting safely." }),
                 fontSize = 14.sp, lineHeight = 21.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -1195,7 +1204,7 @@ fun UpdateRequiredScreen(message: String, updateUrl: String) {
                     modifier = Modifier.fillMaxWidth().textHeight(52.dp),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.brand, contentColor = Color.White)
-                ) { Text("Update now", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                ) { Text(tr("Update now"), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
             }
         }
     }

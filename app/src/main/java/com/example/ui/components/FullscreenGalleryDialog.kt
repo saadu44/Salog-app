@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.animation.AnimatedVisibility
@@ -94,7 +95,7 @@ fun FullscreenGalleryDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close gallery",
+                            contentDescription = tr("Close gallery"),
                             tint = Color.White
                         )
                     }
@@ -178,7 +179,7 @@ private fun ZoomablePhotoView(
                 .data(imageModel)
                 .crossfade(true)
                 .build(),
-            contentDescription = "Fullscreen view",
+            contentDescription = tr("Fullscreen view"),
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -212,7 +213,7 @@ fun ResponsiveVideoContainer(
         // High-Quality Video Thumbnail / Visual Surface
         AsyncImage(
             model = optimizeDisplayUrl(videoUrl, 1080),
-            contentDescription = "Video preview",
+            contentDescription = tr("Video preview"),
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
             onSuccess = { state ->
@@ -251,7 +252,7 @@ fun ResponsiveVideoContainer(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play Video",
+                        contentDescription = tr("Play Video"),
                         tint = Color.White,
                         modifier = Modifier
                             .size(32.dp)
@@ -281,7 +282,7 @@ fun ResponsiveVideoContainer(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = if (isMuted) "Unmute" else "Mute",
+                        contentDescription = if (isMuted) tr("Unmute") else tr("Mute"),
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -305,7 +306,7 @@ fun ResponsiveVideoContainer(
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = if (isPlaying) "Playing" else if (orientation == MediaOrientation.PORTRAIT) "Vertical • HD" else "0:45 • HD",
+                        text = if (isPlaying) tr("Playing") else if (orientation == MediaOrientation.PORTRAIT) tr("Vertical • HD") else tr("0:45 • HD"),
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -334,7 +335,7 @@ fun ResponsiveVideoContainer(
                 )
                 if (rememberAuthorVerified(post.authorId, post.isPagePost)) Icon(
                     imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Verified",
+                    contentDescription = tr("Verified"),
                     tint = SalogCyan,
                     modifier = Modifier.size(14.dp)
                 )
@@ -343,7 +344,7 @@ fun ResponsiveVideoContainer(
                     color = SalogPurplePrimary.copy(alpha = 0.85f)
                 ) {
                     Text(
-                        text = if (orientation == MediaOrientation.PORTRAIT) "Reel" else "Video",
+                        text = if (orientation == MediaOrientation.PORTRAIT) tr("Reel") else tr("Video"),
                         color = Color.White,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -375,7 +376,7 @@ fun ResponsiveVideoContainer(
             ) {
                 Icon(
                     imageVector = Icons.Default.MusicNote,
-                    contentDescription = "Music Track",
+                    contentDescription = tr("Music Track"),
                     tint = Color.White.copy(alpha = 0.9f),
                     modifier = Modifier.size(13.dp)
                 )
@@ -385,7 +386,7 @@ fun ResponsiveVideoContainer(
                         .basicMarquee(iterations = Int.MAX_VALUE)
                 ) {
                     Text(
-                        text = "Original audio - @${post.authorUsername}",
+                        text = tr("Original audio - @${post.authorUsername}"),
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -504,7 +505,7 @@ fun TwoPhotoCollage(
             ) {
                 AsyncImage(
                     model = imageModel,
-                    contentDescription = "Photo",
+                    contentDescription = tr("Photo"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -543,7 +544,7 @@ fun ThreePhotoCollage(
         ) {
             AsyncImage(
                 model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[0], 900),
-                contentDescription = "Feature photo",
+                contentDescription = tr("Feature photo"),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -567,7 +568,7 @@ fun ThreePhotoCollage(
             ) {
                 AsyncImage(
                     model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[1], 800),
-                    contentDescription = "Photo 2",
+                    contentDescription = tr("Photo 2"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -584,7 +585,7 @@ fun ThreePhotoCollage(
             ) {
                 AsyncImage(
                     model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[2], 800),
-                    contentDescription = "Photo 3",
+                    contentDescription = tr("Photo 3"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -629,7 +630,7 @@ fun FourPlusPhotoGrid(
             ) {
                 AsyncImage(
                     model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[0], 800),
-                    contentDescription = "Photo 1",
+                    contentDescription = tr("Photo 1"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -644,7 +645,7 @@ fun FourPlusPhotoGrid(
             ) {
                 AsyncImage(
                     model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[1], 800),
-                    contentDescription = "Photo 2",
+                    contentDescription = tr("Photo 2"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -667,7 +668,7 @@ fun FourPlusPhotoGrid(
             ) {
                 AsyncImage(
                     model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[2], 800),
-                    contentDescription = "Photo 3",
+                    contentDescription = tr("Photo 3"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -682,7 +683,7 @@ fun FourPlusPhotoGrid(
             ) {
                 AsyncImage(
                     model = com.example.util.Base64ImageHelper.resolveImageModel(mediaUrls[3], 800),
-                    contentDescription = "Photo 4",
+                    contentDescription = tr("Photo 4"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )

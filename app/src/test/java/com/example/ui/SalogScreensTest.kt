@@ -129,7 +129,10 @@ class SalogScreensTest {
         repo = SalogRepository(context)
     }
 
-    @After fun back() { ProxySelector.setDefault(proxyBefore) }
+    @After fun back() {
+        ProxySelector.setDefault(proxyBefore)
+        com.salog.store.T.lang = "en"
+    }
 
     private fun shoot(name: String) {
         rule.waitForIdle()
@@ -173,13 +176,17 @@ class SalogScreensTest {
         (views as List<android.view.View>).filter { it.isAttachedToWindow && it.visibility == android.view.View.VISIBLE }
     } catch (e: Throwable) { emptyList() }
 
-    /** One screen, in the app's theme: [scale] as the phone's own "font size" setting would make its letters. */
-    private fun screen(name: String, dark: Boolean = false, scale: Float = 1f, content: @Composable () -> Unit) {
+    /** One screen, in the app's theme: [scale] as the phone's own "font size" setting would make its letters; [lang] the
+     *  language it speaks (Arabic laid out from right to left, as MainActivity does it). */
+    private fun screen(name: String, dark: Boolean = false, scale: Float = 1f, lang: String = "en", content: @Composable () -> Unit) {
         // (the bare test activity has a bar with its class name across the top: not part of any screen of the app)
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
+        com.salog.store.T.lang = lang
         rule.setContent {
             val d = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale)) {
+            CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale),
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (com.salog.store.T.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) {
                 SalogTheme(darkTheme = dark) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         com.salog.store.ui.OverlayHost { content() }
@@ -191,8 +198,8 @@ class SalogScreensTest {
     }
 
     private fun app(name: String, at: SalogScreen, dark: Boolean = false, scale: Float = 1f, productId: String? = null, chatId: String? = null,
-                    orderId: String? = null, pageId: String? = null) =
-        screen(name, dark, scale) {
+                    orderId: String? = null, pageId: String? = null, lang: String = "en") =
+        screen(name, dark, scale, lang) {
             MainApp(repository = repo, isDarkMode = dark, initialScreen = at, initialProductId = productId, initialChatConversationId = chatId,
                 initialOrderId = orderId, initialPageId = pageId)
         }
@@ -200,9 +207,12 @@ class SalogScreensTest {
     // ---------------------------------------------------------------- home and posts
     @Test fun home() = app("home", SalogScreen.HOME)
     @Test @Config(qualifiers = NARROW) fun homeNarrow() = app("home-narrow", SalogScreen.HOME)
+    @Test fun homeDark() = app("home-dark", SalogScreen.HOME, dark = true)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun homeBigLetters() = app("home-big", SalogScreen.HOME, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun post() = screen("post") { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun createPost() = app("create-post", SalogScreen.CREATE_POST)
+    @Test fun createPostDark() = app("create-post-dark", SalogScreen.CREATE_POST, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun postDark() = screen("post-dark", dark = true) { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test fun search() = app("search", SalogScreen.POST_SEARCH)
     @Test @Config(qualifiers = "w360dp-h1500dp-hdpi") fun postBigLetters() = screen("post-big", scale = 1.5f) { PostDetailScreen(postId = "post_1", repository = repo, onBack = {}) }
     @Test @Config(qualifiers = BIG) fun createPostBigLetters() = app("create-post-big", SalogScreen.CREATE_POST, scale = 1.5f)
@@ -210,11 +220,17 @@ class SalogScreensTest {
 
     // ---------------------------------------------------------------- the market and orders
     @Test fun market() = app("market", SalogScreen.MARKETPLACE)
+    @Test fun marketDark() = app("market-dark", SalogScreen.MARKETPLACE, dark = true)
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun marketBigLetters() = app("market-big", SalogScreen.MARKETPLACE, scale = 1.5f)
     @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun product() = app("product", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone")
     @Test fun orders() = app("orders", SalogScreen.ORDER_CENTER)
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun shop() = app("shop", SalogScreen.SELLER_DASHBOARD)
     @Test fun wallet() = app("wallet", SalogScreen.WALLET)
+    @Test fun walletDark() = app("wallet-dark", SalogScreen.WALLET, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun productDark() = app("product-dark", SalogScreen.PRODUCT_DETAIL, dark = true, productId = "prod_phone")
+    @Test fun ordersDark() = app("orders-dark", SalogScreen.ORDER_CENTER, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun orderDetailDark() = app("order-detail-dark", SalogScreen.ORDER_CENTER, dark = true, orderId = "ord_00a1b2")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun shopDark() = app("shop-dark", SalogScreen.SELLER_DASHBOARD, dark = true)
     @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun orderDetail() = app("order-detail", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2")
     @Test @Config(qualifiers = NARROW) fun marketNarrow() = app("market-narrow", SalogScreen.MARKETPLACE)
     @Test @Config(qualifiers = "w320dp-h1700dp-xhdpi") fun productNarrow() = app("product-narrow", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone")
@@ -226,17 +242,25 @@ class SalogScreensTest {
 
     // ---------------------------------------------------------------- chats and notices
     @Test fun chats() = app("chats", SalogScreen.CHAT)
+    @Test fun chatsDark() = app("chats-dark", SalogScreen.CHAT, dark = true)
+    @Test fun chatDark() = app("chat-dark", SalogScreen.CHAT, dark = true, chatId = "conv_musa")
     @Test fun chat() = app("chat", SalogScreen.CHAT, chatId = "conv_musa")
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun chatBigLetters() = app("chat-big", SalogScreen.CHAT, scale = 1.5f, chatId = "conv_musa")
     @Test fun notices() = app("notices", SalogScreen.NOTIFICATIONS)
+    @Test fun noticesDark() = app("notices-dark", SalogScreen.NOTIFICATIONS, dark = true)
     @Test @Config(qualifiers = NARROW) fun chatsNarrow() = app("chats-narrow", SalogScreen.CHAT)
     @Test @Config(qualifiers = NARROW) fun chatNarrow() = app("chat-narrow", SalogScreen.CHAT, chatId = "conv_musa")
     @Test @Config(qualifiers = BIG) fun noticesBigLetters() = app("notices-big", SalogScreen.NOTIFICATIONS, scale = 1.5f)
 
     // ---------------------------------------------------------------- profile, groups and pages
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profile() = app("profile", SalogScreen.PROFILE)
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profileDark() = app("profile-dark", SalogScreen.PROFILE, dark = true)
+    @Test fun settings() = screen("settings") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun settingsDark() = screen("settings-dark", dark = true) { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
     @Test @Config(qualifiers = "w360dp-h800dp-hdpi") fun profileBigLetters() = app("profile-big", SalogScreen.PROFILE, scale = 1.5f)
     @Test fun groupsAndPages() = app("groups-pages", SalogScreen.GROUPS_PAGES)
+    @Test fun groupsAndPagesDark() = app("groups-pages-dark", SalogScreen.GROUPS_PAGES, dark = true)
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun pageDark() = app("page-dark", SalogScreen.GROUPS_PAGES, dark = true, pageId = "page_kfh")
     @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun page() = app("page", SalogScreen.GROUPS_PAGES, pageId = "page_kfh")
     @Test @Config(qualifiers = "w320dp-h1400dp-xhdpi") fun profileNarrow() = app("profile-narrow", SalogScreen.PROFILE)
     @Test @Config(qualifiers = NARROW) fun groupsAndPagesNarrow() = app("groups-pages-narrow", SalogScreen.GROUPS_PAGES)
@@ -250,6 +274,198 @@ class SalogScreensTest {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("log-in") { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
     }
+    @Test fun signUpDark() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("sign-up-dark", dark = true) { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) }
+    }
+    @Test fun logInDark() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("log-in-dark", dark = true) { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
+    }
+    // ---------------------------------------------------------------- a first look, and other languages
+    @Test fun onboarding() = screen("onboarding") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun onboardingHausa() = screen("onboarding-ha", lang = "ha") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun onboardingDark() = screen("onboarding-dark", dark = true) { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun onboardingLastHausa() = screen("onboarding-ha-3", lang = "ha") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}, startPage = 2) }
+    @Test fun homeHausa() = app("home-ha", SalogScreen.HOME, lang = "ha")
+    @Test fun homeArabic() = app("home-ar", SalogScreen.HOME, lang = "ar")
+    @Test fun marketHausa() = app("market-ha", SalogScreen.MARKETPLACE, lang = "ha")
+    @Test fun marketFrench() = app("market-fr", SalogScreen.MARKETPLACE, lang = "fr")
+    @Test fun chatsHausa() = app("chats-ha", SalogScreen.CHAT, lang = "ha")
+    @Test fun chatArabic() = app("chat-ar", SalogScreen.CHAT, chatId = "conv_musa", lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun profileHausa() = app("profile-ha", SalogScreen.PROFILE, lang = "ha")
+    @Test fun settingsHausa() = screen("settings-ha", lang = "ha") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun settingsArabic() = screen("settings-ar", lang = "ar") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun ordersYoruba() = app("orders-yo", SalogScreen.ORDER_CENTER, lang = "yo")
+    @Test fun noticesIgbo() = app("notices-ig", SalogScreen.NOTIFICATIONS, lang = "ig")
+    // forms that were white at night until 25 Dec 2026 (their fields typed in the dark theme's light colour)
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun checkoutDark() = screen("checkout-dark", dark = true) {
+        com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {})
+    }
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun checkoutHausa() = screen("checkout-ha", lang = "ha") {
+        com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {})
+    }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun sellDark() = screen("sell-dark", dark = true) {
+        com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo)
+    }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun sellFrench() = screen("sell-fr", lang = "fr") {
+        com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo)
+    }
+    @Test fun logInHausa() {
+        val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
+        screen("log-in-ha", lang = "ha") { com.example.ui.auth.LoginScreen(authViewModel = auth, onNavigateToSignUp = {}) }
+    }
+
+    // ---------------------------------------------------------------- every main screen in each language (25 Dec 2026)
+    @Test fun tourHomeFr() = app("home-fr", SalogScreen.HOME, lang = "fr")
+    @Test fun tourHomeYo() = app("home-yo", SalogScreen.HOME, lang = "yo")
+    @Test fun tourHomeIg() = app("home-ig", SalogScreen.HOME, lang = "ig")
+    @Test fun tourMarketAr() = app("market-ar", SalogScreen.MARKETPLACE, lang = "ar")
+    @Test fun tourMarketYo() = app("market-yo", SalogScreen.MARKETPLACE, lang = "yo")
+    @Test fun tourMarketIg() = app("market-ig", SalogScreen.MARKETPLACE, lang = "ig")
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun tourProductHa() = app("product-ha", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone", lang = "ha")
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun tourProductFr() = app("product-fr", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone", lang = "fr")
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun tourProductAr() = app("product-ar", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone", lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun tourProductYo() = app("product-yo", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone", lang = "yo")
+    @Test @Config(qualifiers = "w393dp-h1800dp-xhdpi") fun tourProductIg() = app("product-ig", SalogScreen.PRODUCT_DETAIL, productId = "prod_phone", lang = "ig")
+    @Test fun tourOrdersHa() = app("orders-ha", SalogScreen.ORDER_CENTER, lang = "ha")
+    @Test fun tourOrdersFr() = app("orders-fr", SalogScreen.ORDER_CENTER, lang = "fr")
+    @Test fun tourOrdersAr() = app("orders-ar", SalogScreen.ORDER_CENTER, lang = "ar")
+    @Test fun tourOrdersIg() = app("orders-ig", SalogScreen.ORDER_CENTER, lang = "ig")
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourOrderDetailHa() = app("order-detail-ha", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2", lang = "ha")
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourOrderDetailFr() = app("order-detail-fr", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2", lang = "fr")
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourOrderDetailAr() = app("order-detail-ar", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2", lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourOrderDetailYo() = app("order-detail-yo", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2", lang = "yo")
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourOrderDetailIg() = app("order-detail-ig", SalogScreen.ORDER_CENTER, orderId = "ord_00a1b2", lang = "ig")
+    @Test fun tourChatsFr() = app("chats-fr", SalogScreen.CHAT, lang = "fr")
+    @Test fun tourChatsAr() = app("chats-ar", SalogScreen.CHAT, lang = "ar")
+    @Test fun tourChatsYo() = app("chats-yo", SalogScreen.CHAT, lang = "yo")
+    @Test fun tourChatsIg() = app("chats-ig", SalogScreen.CHAT, lang = "ig")
+    @Test fun tourChatHa() = app("chat-ha", SalogScreen.CHAT, chatId = "conv_musa", lang = "ha")
+    @Test fun tourChatFr() = app("chat-fr", SalogScreen.CHAT, chatId = "conv_musa", lang = "fr")
+    @Test fun tourChatYo() = app("chat-yo", SalogScreen.CHAT, chatId = "conv_musa", lang = "yo")
+    @Test fun tourChatIg() = app("chat-ig", SalogScreen.CHAT, chatId = "conv_musa", lang = "ig")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourProfileFr() = app("profile-fr", SalogScreen.PROFILE, lang = "fr")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourProfileAr() = app("profile-ar", SalogScreen.PROFILE, lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourProfileYo() = app("profile-yo", SalogScreen.PROFILE, lang = "yo")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourProfileIg() = app("profile-ig", SalogScreen.PROFILE, lang = "ig")
+    @Test fun tourSettingsFr() = screen("settings-fr", lang = "fr") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun tourSettingsYo() = screen("settings-yo", lang = "yo") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test fun tourSettingsIg() = screen("settings-ig", lang = "ig") { com.example.ui.profile.ProfileSettingsList(onHelp = {}, onBlueTick = {}, onBlocked = {}, onSignOut = {}) }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun tourSellHa() = screen("sell-ha", lang = "ha") { com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo) }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun tourSellAr() = screen("sell-ar", lang = "ar") { com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo) }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun tourSellYo() = screen("sell-yo", lang = "yo") { com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo) }
+    @Test @Config(qualifiers = "w393dp-h1900dp-xhdpi") fun tourSellIg() = screen("sell-ig", lang = "ig") { com.example.ui.marketplace.ProductUploadDialog(currentUser = ME, onDismissRequest = {}, onProductUploaded = {}, repository = repo) }
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourCheckoutFr() = screen("checkout-fr", lang = "fr") { com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {}) }
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourCheckoutAr() = screen("checkout-ar", lang = "ar") { com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {}) }
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourCheckoutYo() = screen("checkout-yo", lang = "yo") { com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {}) }
+    @Test @Config(qualifiers = "w393dp-h1700dp-xhdpi") fun tourCheckoutIg() = screen("checkout-ig", lang = "ig") { com.example.ui.marketplace.CheckoutSheet(product = PRODUCTS[0], quantity = 1, repository = repo, onDismiss = {}, onSuccess = {}) }
+    @Test @Config(qualifiers = "w393dp-h1100dp-xhdpi") fun tourSignUpHa() { val auth = com.example.ui.auth.AuthViewModel(rule.activity.application); screen("sign-up-ha", lang = "ha") { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) } }
+    @Test @Config(qualifiers = "w393dp-h1100dp-xhdpi") fun tourSignUpFr() { val auth = com.example.ui.auth.AuthViewModel(rule.activity.application); screen("sign-up-fr", lang = "fr") { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) } }
+    @Test @Config(qualifiers = "w393dp-h1100dp-xhdpi") fun tourSignUpAr() { val auth = com.example.ui.auth.AuthViewModel(rule.activity.application); screen("sign-up-ar", lang = "ar") { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) } }
+    @Test @Config(qualifiers = "w393dp-h1100dp-xhdpi") fun tourSignUpYo() { val auth = com.example.ui.auth.AuthViewModel(rule.activity.application); screen("sign-up-yo", lang = "yo") { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) } }
+    @Test @Config(qualifiers = "w393dp-h1100dp-xhdpi") fun tourSignUpIg() { val auth = com.example.ui.auth.AuthViewModel(rule.activity.application); screen("sign-up-ig", lang = "ig") { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) } }
+    @Test fun tourGroupsPagesHa() = app("groups-pages-ha", SalogScreen.GROUPS_PAGES, lang = "ha")
+    @Test fun tourGroupsPagesFr() = app("groups-pages-fr", SalogScreen.GROUPS_PAGES, lang = "fr")
+    @Test fun tourGroupsPagesAr() = app("groups-pages-ar", SalogScreen.GROUPS_PAGES, lang = "ar")
+    @Test fun tourGroupsPagesYo() = app("groups-pages-yo", SalogScreen.GROUPS_PAGES, lang = "yo")
+    @Test fun tourGroupsPagesIg() = app("groups-pages-ig", SalogScreen.GROUPS_PAGES, lang = "ig")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourPageHa() = app("page-ha", SalogScreen.GROUPS_PAGES, pageId = "page_kfh", lang = "ha")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourPageFr() = app("page-fr", SalogScreen.GROUPS_PAGES, pageId = "page_kfh", lang = "fr")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourPageAr() = app("page-ar", SalogScreen.GROUPS_PAGES, pageId = "page_kfh", lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourPageYo() = app("page-yo", SalogScreen.GROUPS_PAGES, pageId = "page_kfh", lang = "yo")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourPageIg() = app("page-ig", SalogScreen.GROUPS_PAGES, pageId = "page_kfh", lang = "ig")
+    @Test fun tourNoticesHa() = app("notices-ha", SalogScreen.NOTIFICATIONS, lang = "ha")
+    @Test fun tourNoticesFr() = app("notices-fr", SalogScreen.NOTIFICATIONS, lang = "fr")
+    @Test fun tourNoticesAr() = app("notices-ar", SalogScreen.NOTIFICATIONS, lang = "ar")
+    @Test fun tourNoticesYo() = app("notices-yo", SalogScreen.NOTIFICATIONS, lang = "yo")
+    @Test fun tourWalletHa() = app("wallet-ha", SalogScreen.WALLET, lang = "ha")
+    @Test fun tourWalletFr() = app("wallet-fr", SalogScreen.WALLET, lang = "fr")
+    @Test fun tourWalletAr() = app("wallet-ar", SalogScreen.WALLET, lang = "ar")
+    @Test fun tourWalletYo() = app("wallet-yo", SalogScreen.WALLET, lang = "yo")
+    @Test fun tourWalletIg() = app("wallet-ig", SalogScreen.WALLET, lang = "ig")
+    @Test fun tourCreatePostHa() = app("create-post-ha", SalogScreen.CREATE_POST, lang = "ha")
+    @Test fun tourCreatePostFr() = app("create-post-fr", SalogScreen.CREATE_POST, lang = "fr")
+    @Test fun tourCreatePostAr() = app("create-post-ar", SalogScreen.CREATE_POST, lang = "ar")
+    @Test fun tourCreatePostYo() = app("create-post-yo", SalogScreen.CREATE_POST, lang = "yo")
+    @Test fun tourCreatePostIg() = app("create-post-ig", SalogScreen.CREATE_POST, lang = "ig")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourShopHa() = app("shop-ha", SalogScreen.SELLER_DASHBOARD, lang = "ha")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourShopFr() = app("shop-fr", SalogScreen.SELLER_DASHBOARD, lang = "fr")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourShopAr() = app("shop-ar", SalogScreen.SELLER_DASHBOARD, lang = "ar")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourShopYo() = app("shop-yo", SalogScreen.SELLER_DASHBOARD, lang = "yo")
+    @Test @Config(qualifiers = "w393dp-h1500dp-xhdpi") fun tourShopIg() = app("shop-ig", SalogScreen.SELLER_DASHBOARD, lang = "ig")
+    @Test fun tourVideosHa() = app("videos-ha", SalogScreen.VIDEOS, lang = "ha")
+    @Test fun tourVideosFr() = app("videos-fr", SalogScreen.VIDEOS, lang = "fr")
+    @Test fun tourVideosAr() = app("videos-ar", SalogScreen.VIDEOS, lang = "ar")
+    @Test fun tourVideosYo() = app("videos-yo", SalogScreen.VIDEOS, lang = "yo")
+    @Test fun tourVideosIg() = app("videos-ig", SalogScreen.VIDEOS, lang = "ig")
+    @Test fun tourOnboardingFr() = screen("onboarding-fr", lang = "fr") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun tourOnboardingAr() = screen("onboarding-ar", lang = "ar") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun tourOnboardingYo() = screen("onboarding-yo", lang = "yo") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+    @Test fun tourOnboardingIg() = screen("onboarding-ig", lang = "ig") { com.example.ui.auth.OnboardingScreen(onGetStarted = {}, onHaveAccount = {}) }
+
+    /** Every sentence that has a translation has one in each language, and the {n} of a pattern are all said. */
+    @Test fun everyTranslationIsWhole() {
+        val text = javaClass.classLoader!!.getResourceAsStream("i18n/salog-strings.json")!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val o = org.json.JSONObject(text)
+        val langs = o.getJSONArray("langs")
+        assertTrue("five languages", langs.length() == 5)
+        val exact = o.getJSONObject("exact")
+        for (k in exact.keys()) {
+            val a = exact.getJSONArray(k)
+            assertTrue("$k: one for each language", a.length() == 5)
+            for (i in 0 until a.length()) assertTrue("$k: nothing empty", a.getString(i).isNotBlank())
+        }
+        val ps = o.getJSONArray("patterns")
+        for (i in 0 until ps.length()) {
+            val p = ps.getJSONObject(i)
+            val holes = Regex("\\{\\d\\}").findAll(p.getString("en")).map { it.value }.sorted().toList()
+            val tr = p.getJSONArray("tr")
+            for (j in 0 until tr.length()) assertTrue("${p.getString("en")}: every {n} said", Regex("\\{\\d\\}").findAll(tr.getString(j)).map { it.value }.sorted().toList() == holes)
+        }
+        // and the words come back in the language chosen
+        com.salog.store.T.lang = "ha"
+        assertTrue(com.example.util.tr("Home") == "Gida")
+        assertTrue(com.example.util.tr("Block Musa?") == "A toshe Musa?")
+        assertTrue(com.example.util.tr("A sentence with no translation") == "A sentence with no translation")
+        assertTrue(com.example.util.tr("Following") == "Kana bi")
+        assertTrue(com.example.util.trIn("feed", "Following") == "Waɗanda kake bi")
+        assertTrue(com.example.util.trIn("feed", "For You") == "Domin ka")
+        // what the server writes: Salog's own words in the language, someone's own words as they were written
+        assertTrue(com.example.util.ServerWords.title("Halima Yusuf liked your post", NotificationType.LIKE) == "Rubutunka ya samu so daga Halima Yusuf")
+        assertTrue(com.example.util.ServerWords.text("Halima Yusuf commented on your post", "Done", NotificationType.COMMENT) == "Done")
+        assertTrue(com.example.util.ServerWords.title("Home", NotificationType.INFO, "post_6") == "Home")
+        assertTrue(com.example.util.ServerWords.text("Salog Support replied", "Done") == "Done")
+        // the app's own words for a photo or a voice message in a chat list; a person's words as they wrote them
+        assertTrue(com.example.util.shownPreview("📷 Photo") == "📷 Hoto")
+        assertTrue(com.example.util.shownPreview("Done") == "Done")
+        // a whole sentence with holes, filled after it is said in the language
+        assertTrue(com.example.ui.marketplace.SalogStoreLinks.soldBy("carton", 24, 2) == "kowane kwali na 24 · aƙalla 2")
+        assertTrue(com.example.ui.groupspages.timeAgo(System.currentTimeMillis() - 3 * 3600_000L) == "awanni 3 da suka gabata")
+        // how long ago a post or a comment was made, short, in the language; a date is already written in it (25 Dec 2026)
+        assertTrue(com.example.util.shownAge("5m") == "minti 5")
+        assertTrue(com.example.util.shownAge("Just now") == "Yanzu-yanzu")
+        assertTrue(com.example.util.shownAge("Dis 3") == "Dis 3")
+        // a message of the server inside one of the app's sentences is said in the language too
+        assertTrue(com.example.util.tr("Could not send. This listing is not yours to change.") == "Ba a iya aikawa ba. Wannan kaya ba naka ba ne da za ka canja.")
+        assertTrue(com.example.util.tr("Find @musa_phones on Salog") == "Nemo @musa_phones a Salog")
+        assertTrue(com.example.util.ServerWords.text("Payment released", "₦7,000 for Shea butter 500g is now in your wallet.", NotificationType.ESCROW_RELEASED) == "₦7,000 na Shea butter 500g yanzu yana walat ɗinka.")
+        com.salog.store.T.lang = "fr"
+        assertTrue(com.example.util.tr("12 items") == "12 articles")
+        assertTrue(com.example.util.trIn("category", "Home") == "Maison")
+        assertTrue(com.example.util.tr("Home") == "Accueil")
+        assertTrue(com.example.util.shownAge("2w") == "2 sem.")
+        // Igbo "report" as Mozilla's Igbo terminology has it (to complain about), not "tell a story"
+        com.salog.store.T.lang = "ig"
+        assertTrue(com.example.util.tr("Report") == "Kpesa")
+        // dates in Arabic with the digits Salog uses everywhere else
+        com.salog.store.T.lang = "ar"
+        assertTrue(com.example.util.appLocale().toLanguageTag() == "ar-u-nu-latn")
+        com.salog.store.T.lang = "en"
+        assertTrue(com.example.util.tr("Home") == "Home")
+        assertTrue(com.example.util.trIn("feed", "Following") == "Following")
+    }
+
     @Test @Config(qualifiers = "w360dp-h1100dp-hdpi") fun signUpBigLetters() {
         val auth = com.example.ui.auth.AuthViewModel(rule.activity.application)
         screen("sign-up-big", scale = 1.5f) { com.example.ui.auth.SignUpScreen(authViewModel = auth, onNavigateToLogin = {}) }
@@ -412,10 +628,10 @@ class SalogScreensTest {
 
         val NOTICES = listOf(
             NotificationItem("n1", "Musa Ibrahim sent you a message", "I can do ₦180,000 for you.", NotificationType.MESSAGE, "conv_musa", NOW - 12 * MIN),
-            NotificationItem("n2", "New order", "Fatima Sani ordered Men's kaftan, embroidered - accept it to start.", NotificationType.ORDER_NEW, "ord_00e5f6", NOW - 3 * HOUR),
+            NotificationItem("n2", "New paid order", "Men's kaftan, embroidered was paid (₦45,000). Accept it within the time limit or the buyer is refunded.", NotificationType.ORDER_NEW, "ord_00e5f6", NOW - 3 * HOUR),
             NotificationItem("n3", "Halima Yusuf liked your post", "Thank you all for 1,000 followers!", NotificationType.LIKE, "post_6", NOW - 5 * HOUR),
-            NotificationItem("n4", "Your order is on its way", "Tecno Spark 20 Pro left the seller with GIG Logistics.", NotificationType.ORDER_SHIPPED, "ord_00a1b2", NOW - DAY, isRead = true),
-            NotificationItem("n5", "Chidinma Okafor started following you", "", NotificationType.FOLLOW, "chidi", NOW - 2 * DAY, isRead = true),
+            NotificationItem("n4", "Your order has shipped", "Tecno Spark 20 Pro is on its way via GIG Logistics (GIG-48213). Confirm delivery when it arrives.", NotificationType.ORDER_SHIPPED, "ord_00a1b2", NOW - DAY, isRead = true),
+            NotificationItem("n5", "Chidinma Okafor started following you", "Tap to see their profile.", NotificationType.FOLLOW, "chidi", NOW - 2 * DAY, isRead = true),
             NotificationItem("n6", "Payment released", "₦7,000 for Shea butter 500g is now in your wallet.", NotificationType.ESCROW_RELEASED, "ord_00c3d4", NOW - 8 * DAY, isRead = true),
         )
 

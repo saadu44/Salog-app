@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import com.example.util.tr
+import com.example.util.trIn
 import com.example.ui.components.rememberNavBarSafeBottom
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -641,7 +644,7 @@ fun HomeScreen(
             firstLoadDone = true
             val worked = result != null && result.isSuccess
             HomeFeedState.refreshMessage(worked, if (worked) result?.getOrDefault(0) ?: 0 else 0)?.let {
-                snackbarHostState.showSnackbar(message = it, duration = SnackbarDuration.Short)
+                snackbarHostState.showSnackbar(message = com.example.util.tr(it), duration = SnackbarDuration.Short)
             }
         }
     }
@@ -684,7 +687,9 @@ fun HomeScreen(
         ) {
             LazyColumn(
                 state = feedListState,
-                modifier = Modifier.fillMaxSize(),
+                // Home in one colour and in order, as the big social apps (the owner, 25 Dec 2026): white all through,
+                // a hairline between one post and the next - not the shop's grey page with cards
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
                 contentPadding = PaddingValues(bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -727,7 +732,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                if (selectedTab == "Groups") "Browse and join groups" else "Browse and follow pages",
+                                tr(if (selectedTab == "Groups") "Browse and join groups" else "Browse and follow pages"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = SalogPurplePrimary,
                                 fontSize = 14.sp
@@ -807,6 +812,8 @@ fun HomeScreen(
                     }
                 } else {
                     items(feedEntries.distinctBy { e -> e.post?.id ?: "grp_${e.group?.groupId}_${e.group?.post?.id}" }, key = { e -> e.post?.id ?: "grp_${e.group?.groupId}_${e.group?.post?.id}" }) { entry ->
+                      Column {
+                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                       val gi = entry.group
                       val post = entry.post
                       if (gi != null) {
@@ -878,7 +885,7 @@ fun HomeScreen(
                                     postToEdit = post
                                 } else {
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("You can only edit your own posts.")
+                                        snackbarHostState.showSnackbar(tr("You can only edit your own posts."))
                                     }
                                 }
                             },
@@ -887,14 +894,14 @@ fun HomeScreen(
                                     postToDelete = post
                                 } else {
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("You can only delete your own posts.")
+                                        snackbarHostState.showSnackbar(tr("You can only delete your own posts."))
                                     }
                                 }
                             },
                             onReportClick = {
                                 if (OwnershipUtils.isPostOwner(post, currentUser, managedPageIds)) {
                                     coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("You cannot report your own post.")
+                                        snackbarHostState.showSnackbar(tr("You cannot report your own post."))
                                     }
                                 } else {
                                     coroutineScope.launch {
@@ -908,24 +915,24 @@ fun HomeScreen(
                                         if (ok) {
                                             repository.hidePost(post.id)
                                             repository.recordEngagementSignal(postId = post.id, category = post.category, signalType = "REPORT", score = -20.0)
-                                            snackbarHostState.showSnackbar("Post reported for review. Thank you.")
+                                            snackbarHostState.showSnackbar(tr("Post reported for review. Thank you."))
                                         } else {
-                                            snackbarHostState.showSnackbar("Could not send the report. Please try again.")
+                                            snackbarHostState.showSnackbar(tr("Could not send the report. Please try again."))
                                         }
                                     }
                                 }
                             },
                             onCopyLinkClick = {
-                                copyTextToClipboard(context, "Post", post.content.take(1000).ifBlank { "Post on Salog" })
+                                copyTextToClipboard(context, "Post", post.content.take(1000).ifBlank { tr("Post on Salog") })
                                 coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Post text copied")
+                                    snackbarHostState.showSnackbar(tr("Post text copied"))
                                 }
                             },
                             onHideClick = {
                                 repository.hidePost(post.id)
                                 repository.recordEngagementSignal(postId = post.id, category = post.category, signalType = "NOT_INTERESTED", score = -10.0)
                                 coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Post hidden from your feed.")
+                                    snackbarHostState.showSnackbar(tr("Post hidden from your feed."))
                                 }
                             },
                             onBlockClick = if (!OwnershipUtils.isPostOwner(post, currentUser, managedPageIds) && post.authorId.isNotBlank() && !post.isPagePost) ({ blockTarget = post }) else null,
@@ -937,12 +944,13 @@ fun HomeScreen(
                                 coroutineScope.launch {
                                     val ok = repository.setPostSaved(post.id, nowSaved)
                                     snackbarHostState.showSnackbar(
-                                        if (!ok) "Could not save. Check your internet and try again."
-                                        else if (nowSaved) "Saved. Find it in the Saved tab." else "Removed from saved."
+                                        com.example.util.tr(if (!ok) "Could not save. Check your internet and try again."
+                                        else if (nowSaved) "Saved. Find it in the Saved tab." else "Removed from saved.")
                                     )
                                 }
                             }
                         )
+                      }
                       }
                     }
                 }
@@ -953,10 +961,10 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("You're all caught up", fontWeight = FontWeight.SemiBold,
+                            Text(tr("You're all caught up"), fontWeight = FontWeight.SemiBold,
                                 color = com.example.ui.theme.ColorTheme.textPrimary)
                             Spacer(Modifier.height(4.dp))
-                            Text("Pull down to refresh and see more", fontSize = 13.sp,
+                            Text(tr("Pull down to refresh and see more"), fontSize = 13.sp,
                                 color = com.example.ui.theme.ColorTheme.textMuted)
                         }
                     }
@@ -1005,7 +1013,7 @@ fun HomeScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
-                    contentDescription = "New Post",
+                    contentDescription = tr("New Post"),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1108,19 +1116,19 @@ private fun HomeScreenOverlays(
     blockTarget?.let { target ->
         AlertDialog(
             onDismissRequest = onDismissBlockTarget,
-            title = { Text("Block ${target.authorName.ifBlank { "this person" }}?") },
-            text = { Text("You will no longer see their posts, and you will not get their chat messages. You can unblock them later.") },
+            title = { Text(tr("Block ${target.authorName.ifBlank { "this person" }}?")) },
+            text = { Text(tr("You will no longer see their posts, and you will not get their chat messages. You can unblock them later.")) },
             confirmButton = {
                 TextButton(onClick = {
                     onDismissBlockTarget()
                     coroutineScope.launch {
                         val me = OwnershipUtils.resolveCurrentUid(currentUser)
                         val ok = me.isNotBlank() && try { com.example.data.groups.BlockList.block(me, target.authorId); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-                        snackbarHostState.showSnackbar(if (ok) "Blocked. Their posts are hidden." else "Could not block. Check your internet and try again.")
+                        snackbarHostState.showSnackbar(com.example.util.tr(if (ok) "Blocked. Their posts are hidden." else "Could not block. Check your internet and try again."))
                     }
-                }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr("Block"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = onDismissBlockTarget) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = onDismissBlockTarget) { Text(tr("Cancel")) } }
         )
     }
 
@@ -1143,8 +1151,8 @@ private fun HomeScreenOverlays(
     postToDelete?.let { post ->
         AlertDialog(
             onDismissRequest = onDismissPostToDelete,
-            title = { Text("Delete this post?") },
-            text = { Text("It will be removed for everyone. This cannot be undone.") },
+            title = { Text(tr("Delete this post?")) },
+            text = { Text(tr("It will be removed for everyone. This cannot be undone.")) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1152,27 +1160,27 @@ private fun HomeScreenOverlays(
                         onDismissPostToDelete()
                         if (!OwnershipUtils.isPostOwner(post, currentUser, managedPageIds)) {
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("You can only delete your own posts.")
+                                snackbarHostState.showSnackbar(tr("You can only delete your own posts."))
                             }
                             return@Button
                         }
                         coroutineScope.launch {
                             val success = repository.deletePost(id)
                             if (success) {
-                                snackbarHostState.showSnackbar("Post deleted.")
+                                snackbarHostState.showSnackbar(tr("Post deleted."))
                             } else {
-                                snackbarHostState.showSnackbar("This post could not be deleted.")
+                                snackbarHostState.showSnackbar(tr("This post could not be deleted."))
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Delete", color = Color.White)
+                    Text(tr("Delete"), color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissPostToDelete) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -1182,7 +1190,7 @@ private fun HomeScreenOverlays(
         var editContent by remember(post.id) { mutableStateOf(post.content) }
         AlertDialog(
             onDismissRequest = onDismissPostToEdit,
-            title = { Text("Edit Post") },
+            title = { Text(tr("Edit Post")) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
@@ -1192,7 +1200,7 @@ private fun HomeScreenOverlays(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp),
-                        label = { Text("Post Content") },
+                        label = { Text(tr("Post Content")) },
                         maxLines = 6
                     )
                 }
@@ -1203,7 +1211,7 @@ private fun HomeScreenOverlays(
                         if (!OwnershipUtils.isPostOwner(post, currentUser, managedPageIds)) {
                             onDismissPostToEdit()
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("You can only edit your own posts.")
+                                snackbarHostState.showSnackbar(tr("You can only edit your own posts."))
                             }
                             return@Button
                         }
@@ -1212,21 +1220,21 @@ private fun HomeScreenOverlays(
                         coroutineScope.launch {
                             val success = repository.updatePost(updated)
                             if (success) {
-                                snackbarHostState.showSnackbar("Post updated.")
+                                snackbarHostState.showSnackbar(tr("Post updated."))
                             } else {
-                                snackbarHostState.showSnackbar("This post could not be updated.")
+                                snackbarHostState.showSnackbar(tr("This post could not be updated."))
                             }
                         }
                     },
                     enabled = editContent.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                 ) {
-                    Text("Save Changes")
+                    Text(tr("Save Changes"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissPostToEdit) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -1303,7 +1311,7 @@ fun ModernAnnouncementBanner(
             ) {
                 Icon(
                     imageVector = Icons.Default.Notifications,
-                    contentDescription = "Announcement",
+                    contentDescription = tr("Announcement"),
                     tint = SalogPurplePrimary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1326,144 +1334,125 @@ fun ModernMarketplaceFeedSection(
     onProductClick: (Product) -> Unit,
     onExploreAllClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        shape = RoundedCornerShape(0.dp)
-    ) {
-        Column(
+    // In Home's one colour (25 Dec 2026): the heading, then cards with a hairline round them on the white page - the
+    // photo in its own rounded corner, two lines of the name, the price in strong black.
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = Icons.Default.ShoppingBag,
+                    contentDescription = null,
+                    tint = com.example.ui.theme.ColorTheme.textPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = tr("From real sellers"),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onExploreAllClick,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = tr("See all"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = com.example.ui.theme.ColorTheme.textPrimary
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = com.example.ui.theme.ColorTheme.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(products.take(6).distinctBy { it.id }, key = { it.id }) { product ->
+                Column(
+                    modifier = Modifier
+                        .width(128.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        .clickable { onProductClick(product) }
+                        .padding(8.dp)
                 ) {
+                    val imgUrl = remember(product.imageUrlsJson) {
+                        com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: ""
+                    }
+                    val imgModel = remember(imgUrl) { if (imgUrl.isBlank()) "" else com.example.util.Base64ImageHelper.resolveImageModel(imgUrl, 300) }
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(AccentGold.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ShoppingBag,
-                            contentDescription = null,
-                            tint = AccentGold,
-                            modifier = Modifier.size(16.dp)
+                        AsyncImage(
+                            model = imgModel,
+                            contentDescription = product.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
-                    }
-                    Column {
-                        Text(
-                            text = "From real sellers",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                TextButton(
-                    onClick = onExploreAllClick,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "Explore",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = SalogPurplePrimary
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = SalogPurplePrimary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(products.take(6).distinctBy { it.id }, key = { it.id }) { product ->
-                    Card(
-                        modifier = Modifier
-                            .width(120.dp)
-                            .clickable { onProductClick(product) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = androidx.compose.foundation.BorderStroke(
-                            0.8.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        )
-                    ) {
-                        Column {
-                            val imgUrl = remember(product.imageUrlsJson) {
-                                com.example.util.Base64ImageHelper.parseMediaUrls(product.imageUrlsJson).firstOrNull()
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: ""
-                            }
-                            val imgModel = remember(imgUrl) { if (imgUrl.isBlank()) "" else com.example.util.Base64ImageHelper.resolveImageModel(imgUrl, 300) }
-                            Box {
-                                AsyncImage(
-                                    model = imgModel,
-                                    contentDescription = product.title,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(80.dp),
-                                    contentScale = ContentScale.Crop
-                                )
-                                if (product.stock <= 0) {
-                                    Text(
-                                        "Sold out", color = Color.White, fontSize = 10.sp,
-                                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                } else if (product.videoUrl.isNotBlank()) {
-                                    Icon(
-                                        Icons.Outlined.Videocam, null, tint = Color.White,
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp)
-                                            .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(2.dp)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                // two lines, so a name like "Tecno Spark 20 Pro" reads whole; every card keeps the same height
-                                Text(
-                                    text = product.title,
-                                    minLines = 2,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = com.example.util.CurrencyUtils.formatNgn(product.priceNgn),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AccentGold
-                                )
-                            }
+                        if (product.stock <= 0) {
+                            Text(
+                                tr("Sold out"), color = Color.White, fontSize = 10.sp,
+                                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        } else if (product.videoUrl.isNotBlank()) {
+                            Icon(
+                                Icons.Outlined.Videocam, null, tint = Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp)
+                                    .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(2.dp)
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // two lines, so a name like "Tecno Spark 20 Pro" reads whole; every card keeps the same height
+                    Text(
+                        text = product.title,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = com.example.util.CurrencyUtils.formatNgn(product.priceNgn),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -1566,7 +1555,7 @@ fun sharePost(context: Context, post: Post) {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, body)
     }
-    val chooser = Intent.createChooser(send, "Share post").apply {
+    val chooser = Intent.createChooser(send, tr("Share post")).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
@@ -1621,7 +1610,7 @@ fun ModernFilterChipsRow(
             ) {
                 Icon(
                     Icons.Default.FilterList,
-                    contentDescription = if (isOverflowActive) "More feeds. Showing $selectedTab" else "More feeds",
+                    contentDescription = if (isOverflowActive) tr("More feeds. Showing $selectedTab") else tr("More feeds"),
                     tint = if (isOverflowActive) SalogPurplePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1640,7 +1629,7 @@ fun ModernFilterChipsRow(
                     DropdownMenuItem(
                         text = {
                             Text(
-                                tab,
+                                tr(tab),
                                 fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selectedTab == tab) SalogPurplePrimary else com.example.ui.theme.ColorTheme.textPrimary
                             )
@@ -1658,7 +1647,7 @@ fun ModernFilterChipsRow(
                 if (onPeopleClick != null) {
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("Discover people") },
+                        text = { Text(tr("Discover people")) },
                         leadingIcon = { Icon(Icons.Outlined.PersonAdd, null, tint = SalogPurplePrimary, modifier = Modifier.size(18.dp)) },
                         onClick = {
                             showMore = false
@@ -1695,7 +1684,7 @@ private fun FeedSwitcherTab(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = label,
+            text = trIn("feed", label),
             color = textColor,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 15.sp,
@@ -1780,7 +1769,7 @@ fun ModernSocialPostComposer(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "What's on your mind?",
+                            text = tr("What's on your mind?"),
                             // full strength and a readable size: at 70% and 12.5sp the grey on grey was about
                             // 2.6:1, well under the 4.5:1 that small text needs
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1819,7 +1808,7 @@ fun FullscreenImageViewerDialog(
             val model = rememberMediaModel(mediaUrl, 1920)
             AsyncImage(
                 model = model,
-                contentDescription = "Fullscreen Media",
+                contentDescription = tr("Fullscreen Media"),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1835,7 +1824,7 @@ fun FullscreenImageViewerDialog(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close",
+                    contentDescription = tr("Close"),
                     tint = Color.White
                 )
             }
@@ -1872,7 +1861,7 @@ fun FullscreenVideoPlayerDialog(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close",
+                    contentDescription = tr("Close"),
                     tint = Color.White
                 )
             }
@@ -1912,14 +1901,14 @@ fun ModernEmptyFeedPlaceholder(
                 modifier = Modifier.size(46.dp)
             )
             Text(
-                text = empty.title,
+                text = tr(empty.title),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = empty.text,
+                text = tr(empty.text),
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1932,7 +1921,7 @@ fun ModernEmptyFeedPlaceholder(
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("empty_feed_action")
                 ) {
-                    Text(empty.actionLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(tr(empty.actionLabel), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2032,7 +2021,7 @@ private class HomeFeedEntry(val post: Post?, val group: com.example.data.groups.
 fun TrendingRow(topics: List<com.example.data.model.TrendingTopic>, onTopicClick: (com.example.data.model.TrendingTopic) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Text(
-            "Trending now",
+            tr("Trending now"),
             modifier = Modifier.padding(horizontal = 16.dp),
             fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface
         )
@@ -2051,7 +2040,7 @@ fun TrendingRow(topics: List<com.example.data.model.TrendingTopic>, onTopicClick
                     Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (topic.kind == "tag") "#${topic.label}" else topic.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.width(6.dp))
-                        Text("${topic.posts} posts", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("${topic.posts} posts"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

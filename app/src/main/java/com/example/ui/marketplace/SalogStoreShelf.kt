@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -92,9 +93,15 @@ object SalogStoreLinks {
     fun soldBy(unit: String, unitSize: Int, minQty: Int): String {
         val known = setOf("piece", "carton", "dozen", "pack", "bag", "bundle", "roll", "crate")
         val word = if (unit in known) unit else "piece"
-        val size = if (word != "piece" && unitSize > 1) " of $unitSize" else ""
-        val least = if (minQty > 1) " · from $minQty" else ""
-        return "per $word$size$least"
+        // said in the app's language (25 Dec 2026): a whole sentence with holes ({1} the unit, {2} how many in it, {3} the
+        // least that can be ordered), so each language puts them where it says them
+        val sentence = when {
+            word != "piece" && unitSize > 1 && minQty > 1 -> "per {1} of {2} · from {3}"
+            word != "piece" && unitSize > 1 -> "per {1} of {2}"
+            minQty > 1 -> "per {1} · from {3}"
+            else -> "per {1}"
+        }
+        return com.example.util.tr(sentence).replace("{1}", com.example.util.tr(word)).replace("{2}", "$unitSize").replace("{3}", "$minQty")
     }
 }
 
@@ -110,7 +117,7 @@ private suspend fun loadStoreShelf(): List<StoreShelfItem> = withContext(Dispatc
         // Salog's own request to the shop - the only one not made by the shop's module - so it carries the token too;
         // without one (no Play services, no connection) it goes as before and the server decides.
         val check = try { withTimeoutOrNull(1500L) { com.google.firebase.appcheck.FirebaseAppCheck.getInstance().getAppCheckToken(false).await().token } ?: "" } catch (e: Exception) { "" }
-        val request = Request.Builder().url(BackendConfig.BASE_URL + "/api/store/shelf").header("Authorization", "Bearer $token").header("X-Firebase-AppCheck", check).get().build()
+        val request = Request.Builder().url(BackendConfig.BASE_URL + "/api/store/shelf").header("Authorization", "Bearer $token").header("X-Firebase-AppCheck", check).header("X-Lang", com.salog.store.T.lang).get().build()
         shelfHttp.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@withContext emptyList()
             val body = JSONObject(response.body?.string() ?: "{}")
@@ -154,10 +161,10 @@ fun SalogStoreShelf(modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth().testTag("salog_store_shelf").background(ShelfGreenSoft, RoundedCornerShape(14.dp)).padding(vertical = 12.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Salog Store", color = ShelfGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("Wholesale, straight from the company", color = ShelfMuted, fontSize = 12.sp)
+                Text(tr("Salog Store"), color = ShelfGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Wholesale, straight from the company"), color = ShelfMuted, fontSize = 12.sp)
             }
-            Text("See all", color = ShelfGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            Text(tr("See all"), color = ShelfGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { openSalogStore(context, null) }.padding(horizontal = 10.dp, vertical = 12.dp).testTag("salog_store_see_all"))
         }
         Spacer(Modifier.height(8.dp))

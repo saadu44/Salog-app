@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -122,7 +123,7 @@ fun PostCard(
                             )
                             if (rememberAuthorVerified(post.authorId, post.isPagePost)) Icon(
                                 imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Verified",
+                                contentDescription = tr("Verified"),
                                 tint = ColorTheme.info,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -133,7 +134,7 @@ fun PostCard(
                                     modifier = Modifier.padding(start = 2.dp)
                                 ) {
                                     Text(
-                                        text = "PAGE",
+                                        text = tr("PAGE"),
                                         color = ColorTheme.primaryDark,
                                         fontSize = 8.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -162,7 +163,7 @@ fun PostCard(
                                 fontSize = 11.sp
                             )
                             Text(
-                                text = formatPostRelativeTime(post.timestamp),
+                                text = com.example.util.shownAge(formatPostRelativeTime(post.timestamp)),
                                 color = ColorTheme.textMuted,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Normal
@@ -179,7 +180,7 @@ fun PostCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreHoriz,
-                            contentDescription = "Post options",
+                            contentDescription = tr("Post options"),
                             tint = ColorTheme.textSecondary,
                             modifier = Modifier.size(22.dp)
                         )
@@ -189,7 +190,7 @@ fun PostCard(
                         onDismissRequest = { showMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Copy Text", color = ColorTheme.textPrimary) },
+                            text = { Text(tr("Copy Text"), color = ColorTheme.textPrimary) },
                             leadingIcon = { Icon(Icons.Default.Link, contentDescription = null, tint = ColorTheme.textSecondary) },
                             onClick = {
                                 showMenu = false
@@ -197,12 +198,12 @@ fun PostCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Save Post", color = ColorTheme.textPrimary) },
+                            text = { Text(tr("Save Post"), color = ColorTheme.textPrimary) },
                             leadingIcon = { Icon(Icons.Default.BookmarkBorder, contentDescription = null, tint = ColorTheme.textSecondary) },
                             onClick = { showMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Report Post", color = ColorTheme.error) },
+                            text = { Text(tr("Report Post"), color = ColorTheme.error) },
                             leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = ColorTheme.error) },
                             onClick = { showMenu = false }
                         )
@@ -242,7 +243,7 @@ fun PostCard(
                     if (hasOverflow || post.content.length > 80) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (isExpanded) "See less" else "See more",
+                            text = if (isExpanded) tr("See less") else tr("See more"),
                             color = ColorTheme.primary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
@@ -289,12 +290,12 @@ fun PostCard(
                     ) {
                         Icon(
                             imageVector = if (post.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Like",
+                            contentDescription = tr("Like"),
                             tint = if (post.isLiked) ColorTheme.heart else ColorTheme.textSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = if (post.likesCount > 0) "${post.likesCount}" else "Like",
+                            text = if (post.likesCount > 0) "${post.likesCount}" else tr("Like"),
                             color = if (post.isLiked) ColorTheme.heart else ColorTheme.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -313,12 +314,12 @@ fun PostCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = "Comment",
+                            contentDescription = tr("Comment"),
                             tint = ColorTheme.textSecondary,
                             modifier = Modifier.size(19.dp)
                         )
                         Text(
-                            text = if (post.commentsCount > 0) "${post.commentsCount}" else "Comment",
+                            text = if (post.commentsCount > 0) "${post.commentsCount}" else tr("Comment"),
                             color = ColorTheme.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -337,7 +338,7 @@ fun PostCard(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = "Share",
+                            contentDescription = tr("Share"),
                             tint = ColorTheme.textSecondary,
                             modifier = Modifier.size(19.dp)
                         )
@@ -434,7 +435,7 @@ fun ProductCard(
                             .padding(6.dp)
                     ) {
                         Text(
-                            text = if (product.stock <= 0) "Sold Out" else "${product.stock} left",
+                            text = if (product.stock <= 0) tr("Sold Out") else tr("${product.stock} left"),
                             color = Color.White,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -479,7 +480,7 @@ fun ProductCard(
                             fontSize = 17.sp
                         )
                         Text(
-                            text = "%.2f".format(product.priceNgn),
+                            text = "%.2f".format(java.util.Locale.US, product.priceNgn),
                             color = ColorTheme.primary,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp
@@ -502,7 +503,7 @@ fun ProductCard(
                             modifier = Modifier.size(11.dp)
                         )
                         Text(
-                            text = "Protected",
+                            text = tr("Protected"),
                             color = ColorTheme.successText,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -538,7 +539,7 @@ fun ProductCard(
                     )
                     if (rememberAuthorVerified(if (product.isPageShop) product.pageId.orEmpty() else product.sellerId, product.isPageShop)) Icon(
                         imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Verified Seller",
+                        contentDescription = tr("Verified Seller"),
                         tint = ColorTheme.info,
                         modifier = Modifier.size(13.dp)
                     )
@@ -563,14 +564,14 @@ fun ProductCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "%.1f".format(product.rating),
+                            text = "%.1f".format(java.util.Locale.US, product.rating),
                             color = ColorTheme.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        text = "${product.soldCount} sold",
+                        text = tr("${product.soldCount} sold"),
                         color = ColorTheme.textMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -614,7 +615,7 @@ fun ProductCard(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (product.stock > 0) "Buy Now" else "Sold Out",
+                            text = if (product.stock > 0) tr("Buy Now") else tr("Sold Out"),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )

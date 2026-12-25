@@ -1,5 +1,6 @@
 package com.example.ui.marketplace
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.Manifest
 import android.app.Activity
@@ -258,7 +259,7 @@ fun ProductUploadDialog(
             cleanupFile?.delete()
             isProcessingImage = false
             if (data.isNullOrBlank()) {
-                Toast.makeText(context, failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this photo. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, com.example.util.tr(failMsg?.takeIf { it.isNotBlank() } ?: "Could not upload this photo. Check your internet and try again."), Toast.LENGTH_LONG).show()
             } else {
                 addPhoto(data)
                 if (capturedImageUris.contains(data)) sessionUploads.add(data)
@@ -304,7 +305,7 @@ fun ProductUploadDialog(
             currentCameraFilePath = photoFile.absolutePath
             takePictureLauncher.launch(uri)
         } catch (e: Exception) {
-            Toast.makeText(context, com.example.util.friendlyError(e, "Could not open the camera."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not open the camera.")), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -339,9 +340,9 @@ fun ProductUploadDialog(
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = brand,
         unfocusedBorderColor = com.example.ui.theme.ColorTheme.border,
-        focusedContainerColor = Color.White,
-        unfocusedContainerColor = Color.White,
-        errorContainerColor = Color.White,
+        focusedContainerColor = com.example.ui.theme.ColorTheme.surface,
+        unfocusedContainerColor = com.example.ui.theme.ColorTheme.surface,
+        errorContainerColor = com.example.ui.theme.ColorTheme.surface,
         focusedLabelColor = brand,
         cursorColor = brand
     )
@@ -383,7 +384,7 @@ fun ProductUploadDialog(
         Surface(
             modifier = modifier.fillMaxSize().then(navMeasure).testTag("dialog_product_upload"),
             shape = androidx.compose.ui.graphics.RectangleShape,
-            color = Color.White,
+            color = com.example.ui.theme.ColorTheme.surface,
             tonalElevation = 0.dp
         ) {
             Column(modifier = Modifier.fillMaxSize().imePadding().padding(bottom = navExtra)) {
@@ -393,11 +394,11 @@ fun ProductUploadDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onDismissRequest) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = com.example.ui.theme.ColorTheme.textPrimary)
+                        Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = com.example.ui.theme.ColorTheme.textPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("New product", color = com.example.ui.theme.ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("Covered by Salog Buyer Protection", color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
+                        Text(tr("New product"), color = com.example.ui.theme.ColorTheme.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("Covered by Salog Buyer Protection"), color = com.example.ui.theme.ColorTheme.textSecondary, fontSize = 12.sp)
                     }
                 }
                 HorizontalDivider(color = com.example.ui.theme.ColorTheme.border)
@@ -430,7 +431,7 @@ fun ProductUploadDialog(
                         if (capturedImageUris.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFFF9FAFB),
+                                color = com.example.ui.theme.ColorTheme.background,
                                 border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -442,9 +443,9 @@ fun ProductUploadDialog(
                                     Box(modifier = Modifier.size(52.dp).clip(CircleShape).background(brand.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
                                         Icon(Icons.Default.AddAPhoto, contentDescription = null, tint = brand, modifier = Modifier.size(26.dp))
                                     }
-                                    Text("Add clear photos of your item", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                    Text(tr("Add clear photos of your item"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                     Text(
-                                        "Good photos sell faster. The first photo is the cover.",
+                                        tr("Good photos sell faster. The first photo is the cover."),
                                         fontSize = 12.sp, color = com.example.ui.theme.ColorTheme.textSecondary,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
@@ -458,7 +459,7 @@ fun ProductUploadDialog(
                                         ) {
                                             Icon(Icons.Default.PhotoCamera, null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Camera", fontWeight = FontWeight.SemiBold)
+                                            Text(tr("Camera"), fontWeight = FontWeight.SemiBold)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -472,7 +473,7 @@ fun ProductUploadDialog(
                                         ) {
                                             Icon(Icons.Default.PhotoLibrary, null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Gallery", fontWeight = FontWeight.SemiBold)
+                                            Text(tr("Gallery"), fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -486,7 +487,7 @@ fun ProductUploadDialog(
                                     ) {
                                         AsyncImage(
                                             model = com.example.util.Base64ImageHelper.resolveImageModel(imageUri, 400),
-                                            contentDescription = "Product photo",
+                                            contentDescription = tr("Product photo"),
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop
                                         )
@@ -504,7 +505,7 @@ fun ProductUploadDialog(
                                                 color = brand,
                                                 modifier = Modifier.align(Alignment.BottomStart)
                                             ) {
-                                                Text("Cover", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                                Text(tr("Cover"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                                             }
                                         }
                                     }
@@ -520,17 +521,17 @@ fun ProductUploadDialog(
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Icon(Icons.Default.AddAPhoto, null, tint = brand, modifier = Modifier.size(26.dp))
                                                 Spacer(Modifier.height(4.dp))
-                                                Text("Add", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(tr("Add"), color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                         DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
                                             DropdownMenuItem(
-                                                text = { Text("Take a photo") },
+                                                text = { Text(tr("Take a photo")) },
                                                 leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
                                                 onClick = { showAddMenu = false; requestCameraAndCapture() }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text("Choose from gallery") },
+                                                text = { Text(tr("Choose from gallery")) },
                                                 leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
                                                 onClick = {
                                                     showAddMenu = false
@@ -546,7 +547,7 @@ fun ProductUploadDialog(
                         // Sample presets are for debug builds only (stock photos)
                         if (SHOW_SAMPLE_PRESETS) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Sample presets:", fontSize = 11.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
+                                Text(tr("Sample presets:"), fontSize = 11.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
                                 PRESET_PRODUCT_IMAGES.take(3).forEach { (presetUrl, name) ->
                                     TextButton(
                                         onClick = { if (!capturedImageUris.contains(presetUrl)) { capturedImageUris.add(presetUrl); imageError = null } },
@@ -558,7 +559,7 @@ fun ProductUploadDialog(
                         if (isProcessingImage) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = brand)
-                                Text("Uploading photo…", fontSize = 12.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
+                                Text(tr("Uploading photo…"), fontSize = 12.sp, color = com.example.ui.theme.ColorTheme.textSecondary)
                             }
                         }
                         imageError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
@@ -568,12 +569,12 @@ fun ProductUploadDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FormHeading("Product video (optional)")
                         Text(
-                            "A short video sells faster. Buyers also see it while scrolling Videos, with a Buy button for this product.",
+                            tr("A short video sells faster. Buyers also see it while scrolling Videos, with a Buy button for this product."),
                             fontSize = 12.sp, lineHeight = 17.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                         )
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF9FAFB),
+                            color = com.example.ui.theme.ColorTheme.background,
                             border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border),
                             modifier = Modifier.fillMaxWidth().clickable(enabled = !videoBusy) {
                                 videoPickerLauncher.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
@@ -587,15 +588,15 @@ fun ProductUploadDialog(
                                 if (videoBusy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = brand)
                                 else Icon(Icons.Default.Videocam, null, tint = brand, modifier = Modifier.size(24.dp))
                                 Text(
-                                    when {
+                                    tr(when {
                                         videoBusy -> videoStatus.ifBlank { "Uploading video…" }
                                         videoUrl.isNotBlank() -> "Video added. Tap to change it"
                                         else -> "Add a video"
-                                    },
+                                    }),
                                     color = brand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                                 )
                                 if (videoUrl.isNotBlank() && !videoBusy) Text(
-                                    "Remove", color = MaterialTheme.colorScheme.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    tr("Remove"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clickable {
                                         val u = videoUrl
                                         videoUrl = ""
@@ -616,8 +617,8 @@ fun ProductUploadDialog(
                                 if (it.length <= 100) title = it
                                 if (it.isNotBlank()) titleError = null
                             },
-                            label = { Text("Product name") },
-                            placeholder = { Text("e.g. Wireless earbuds") },
+                            label = { Text(tr("Product name")) },
+                            placeholder = { Text(tr("e.g. Wireless earbuds")) },
                             modifier = Modifier.fillMaxWidth().testTag("input_product_title"),
                             shape = RoundedCornerShape(12.dp),
                             colors = fieldColors,
@@ -625,7 +626,7 @@ fun ProductUploadDialog(
                             supportingText = { titleError?.let { Text(it) } },
                             singleLine = true
                         )
-                        Text("Category", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = com.example.ui.theme.ColorTheme.textSecondary)
+                        Text(tr("Category"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = com.example.ui.theme.ColorTheme.textSecondary)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             PRODUCT_CATEGORIES.forEach { cat ->
                                 FormChip(text = cat, selected = selectedCategory == cat) { selectedCategory = cat; categoryError = null }
@@ -635,8 +636,8 @@ fun ProductUploadDialog(
                         OutlinedTextField(
                             value = description,
                             onValueChange = { if (it.length <= 2000) description = it },
-                            label = { Text("Description (optional)") },
-                            placeholder = { Text("Condition, size, colour, warranty…") },
+                            label = { Text(tr("Description (optional)")) },
+                            placeholder = { Text(tr("Condition, size, colour, warranty…")) },
                             modifier = Modifier.fillMaxWidth().testTag("input_product_desc"),
                             shape = RoundedCornerShape(12.dp),
                             colors = fieldColors,
@@ -659,7 +660,7 @@ fun ProductUploadDialog(
                                     if (parsed != null && parsed > 0) priceError = null
                                 }
                             },
-                            label = { Text("Price in Naira") },
+                            label = { Text(tr("Price in Naira")) },
                             prefix = { Text("₦ ", fontWeight = FontWeight.Bold) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth().testTag("input_product_price"),
@@ -669,8 +670,8 @@ fun ProductUploadDialog(
                             supportingText = {
                                 val shown = priceNgnText.toDoubleOrNull()
                                 when {
-                                    priceError != null -> Text(priceError ?: "")
-                                    shown != null && shown > 0 -> Text("Buyers will see ₦" + "%,.2f".format(shown))
+                                    priceError != null -> Text(tr(priceError ?: ""))
+                                    shown != null && shown > 0 -> Text(tr("Buyers will see ₦") + "%,.2f".format(java.util.Locale.US, shown))
                                 }
                             },
                             singleLine = true
@@ -681,7 +682,7 @@ fun ProductUploadDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = trackSection("stock")) {
                         FormHeading("Stock", required = true)
                         Text(
-                            "How many do you have to sell? If it comes in different sizes or colours, set the count for each one further down instead - this box turns off as soon as you add one.",
+                            tr("How many do you have to sell? If it comes in different sizes or colours, set the count for each one further down instead - this box turns off as soon as you add one."),
                             fontSize = 12.sp, lineHeight = 17.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -690,14 +691,14 @@ fun ProductUploadDialog(
                                 onValueChange = {
                                     if (it.length <= 9 && it.all { c -> c.isDigit() }) { stockText = it; stockError = null }
                                 },
-                                label = { Text("In stock") },
+                                label = { Text(tr("In stock")) },
                                 enabled = !variantsState.hasAnyChoice(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = fieldColors,
                                 isError = stockError != null,
-                                supportingText = { Text(stockError ?: if (!variantsState.hasAnyChoice()) "units available" else "Already set below, for each size or colour") },
+                                supportingText = { Text(stockError ?: if (!variantsState.hasAnyChoice()) tr("units available") else tr("Already set below, for each size or colour")) },
                                 singleLine = true
                             )
                         }
@@ -723,8 +724,8 @@ fun ProductUploadDialog(
                             OutlinedTextField(
                                 value = deliveryDaysText,
                                 onValueChange = { if (it.length <= 40) deliveryDaysText = it },
-                                label = { Text("Delivery time (optional)") },
-                                placeholder = { Text("e.g. 2-4 business days") },
+                                label = { Text(tr("Delivery time (optional)")) },
+                                placeholder = { Text(tr("e.g. 2-4 business days")) },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = fieldColors,
@@ -737,13 +738,13 @@ fun ProductUploadDialog(
                             }
                         } else {
                             Text(
-                                "Delivery price and time: both handled live by the courier - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here.",
+                                tr("Delivery price and time: both handled live by the courier - priced for the buyer at checkout, then shown as real tracking once this item ships. Nothing to set here."),
                                 fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                             )
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (shipViaGigLogistics) brand.copy(alpha = 0.08f) else Color(0xFFF9FAFB),
+                            color = if (shipViaGigLogistics) brand.copy(alpha = 0.08f) else com.example.ui.theme.ColorTheme.background,
                             border = BorderStroke(1.dp, if (shipViaGigLogistics) brand else com.example.ui.theme.ColorTheme.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -751,9 +752,9 @@ fun ProductUploadDialog(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Default.LocalShipping, null, tint = brand, modifier = Modifier.size(20.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Ship with a tracked courier", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                        Text(tr("Ship with a tracked courier"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                         Text(
-                                            "A real courier picks up and delivers this item, with live tracking. The buyer pays the courier's real cost instead of the fee above.",
+                                            tr("A real courier picks up and delivers this item, with live tracking. The buyer pays the courier's real cost instead of the fee above."),
                                             fontSize = 11.5.sp, lineHeight = 15.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                                         )
                                     }
@@ -785,7 +786,7 @@ fun ProductUploadDialog(
                                         if (selectedBoxDescription.isNotBlank()) {
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = Color.White,
+                                                color = com.example.ui.theme.ColorTheme.surface,
                                                 border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
@@ -797,12 +798,12 @@ fun ProductUploadDialog(
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(selectedBoxDescription, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                                         Text(
-                                                            "${selectedBoxLengthCm} × ${selectedBoxHeightCm} × ${selectedBoxWidthCm} cm, ${selectedBoxWeightKg} kg",
+                                                            tr("${selectedBoxLengthCm} × ${selectedBoxHeightCm} × ${selectedBoxWidthCm} cm, ${selectedBoxWeightKg} kg"),
                                                             fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                                                         )
                                                     }
                                                     TextButton(onClick = { showPackageTypeDialog = true }, contentPadding = PaddingValues(0.dp)) {
-                                                        Text("Change", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(tr("Change"), color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
                                             }
@@ -811,7 +812,7 @@ fun ProductUploadDialog(
                                                 onClick = { showPackageTypeDialog = true },
                                                 modifier = Modifier.fillMaxWidth(),
                                                 shape = RoundedCornerShape(12.dp)
-                                            ) { Text("Choose a box size") }
+                                            ) { Text(tr("Choose a box size")) }
                                         }
                                         weightError?.let {
                                             Spacer(Modifier.height(4.dp))
@@ -828,14 +829,14 @@ fun ProductUploadDialog(
                                                     if (parsed != null && parsed > 0) weightError = null
                                                 }
                                             },
-                                            label = { Text("Item weight (kg)") },
-                                            placeholder = { Text("e.g. 1.5") },
+                                            label = { Text(tr("Item weight (kg)")) },
+                                            placeholder = { Text(tr("e.g. 1.5")) },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             modifier = Modifier.fillMaxWidth().testTag("input_product_weight"),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = fieldColors,
                                             isError = weightError != null,
-                                            supportingText = { Text(weightError ?: "Packed weight, including box/wrapping - used to price the courier") },
+                                            supportingText = { Text(tr(weightError ?: "Packed weight, including box/wrapping - used to price the courier")) },
                                             singleLine = true
                                         )
                                     }
@@ -843,18 +844,18 @@ fun ProductUploadDialog(
                                         Spacer(Modifier.height(10.dp))
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = Color(0xFFFEF2F2),
-                                            border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                            color = com.example.ui.theme.ColorTheme.errorBg,
+                                            border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.error.copy(alpha = 0.5f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Column(modifier = Modifier.padding(10.dp)) {
                                                 Text(
-                                                    giglStationError ?: "You haven't set your own courier pickup station yet. Buyers won't be able to buy this item until you do.",
-                                                    color = Color(0xFFB91C1C), fontSize = 12.sp, lineHeight = 16.sp
+                                                    tr(giglStationError ?: "You haven't set your own courier pickup station yet. Buyers won't be able to buy this item until you do."),
+                                                    color = com.example.ui.theme.ColorTheme.errorText, fontSize = 12.sp, lineHeight = 16.sp
                                                 )
                                                 Spacer(Modifier.height(6.dp))
                                                 TextButton(onClick = { showSellerGiglStationDialog = true }, contentPadding = PaddingValues(0.dp)) {
-                                                    Text("Set Pickup Station Now", color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(tr("Set Pickup Station Now"), color = brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                             }
                                         }
@@ -866,14 +867,14 @@ fun ProductUploadDialog(
 
                     // ---- Who this is listed as: automatic, read-only (see sellAsPageId above) ----
                     if (myShopPages.isNotEmpty()) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF9FAFB), border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border), modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = com.example.ui.theme.ColorTheme.background, border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.border), modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Icon(if (sellingAsPage != null) Icons.Default.Storefront else Icons.Default.Person, null, tint = brand, modifier = Modifier.size(20.dp))
                                 Column {
-                                    Text("Selling as ${sellingAsPage?.name ?: "yourself"}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                    Text(tr("Selling as ${sellingAsPage?.name ?: "yourself"}"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                     Text(
-                                        if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
-                                        else "To list this as one of your pages instead, switch identity from your Profile first.",
+                                        tr(if (sellingAsPage != null) "Buyers will see this product in the page's shop. Orders and money go to the page's owner, not to you."
+                                        else "To list this as one of your pages instead, switch identity from your Profile first."),
                                         fontSize = 11.5.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                                     )
                                 }
@@ -886,9 +887,9 @@ fun ProductUploadDialog(
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Default.Shield, null, tint = brand, modifier = Modifier.size(22.dp))
                             Column {
-                                Text("Protected by Salog Buyer Protection", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+                                Text(tr("Protected by Salog Buyer Protection"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
                                 Text(
-                                    "Buyers pay Salog first. You get paid once the buyer confirms they received the item.",
+                                    tr("Buyers pay Salog first. You get paid once the buyer confirms they received the item."),
                                     fontSize = 12.sp, lineHeight = 17.sp, color = com.example.ui.theme.ColorTheme.textSecondary
                                 )
                             }
@@ -897,25 +898,25 @@ fun ProductUploadDialog(
                 }
 
                 // Bottom bar
-                Surface(color = Color.White, shadowElevation = 8.dp, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
+                Surface(color = com.example.ui.theme.ColorTheme.surface, shadowElevation = 8.dp, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
                         if (formIssues.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFFFEF2F2),
-                                border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                color = com.example.ui.theme.ColorTheme.errorBg,
+                                border = BorderStroke(1.dp, com.example.ui.theme.ColorTheme.error.copy(alpha = 0.5f)),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                             ) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Default.ErrorOutline, null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
-                                        Text("Please fix before publishing:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB91C1C))
+                                        Text(tr("Please fix before publishing:"), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = com.example.ui.theme.ColorTheme.errorText)
                                     }
                                     formIssues.distinctBy { it.second }.forEach { (key, msg) ->
                                         Text(
                                             "•  $msg",
                                             fontSize = 12.5.sp,
-                                            color = Color(0xFFB91C1C),
+                                            color = com.example.ui.theme.ColorTheme.errorText,
                                             textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
                                             modifier = Modifier.fillMaxWidth().clickable { jumpToSection(key) }
                                         )
@@ -998,7 +999,7 @@ fun ProductUploadDialog(
                                     hasError = true
                                 }
                                 if (authUid.isBlank()) {
-                                    Toast.makeText(context, "Please sign in to list a product.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("Please sign in to list a product."), Toast.LENGTH_SHORT).show()
                                     hasError = true
                                 }
 
@@ -1075,9 +1076,9 @@ fun ProductUploadDialog(
                             if (isSubmitting) {
                                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Publishing…", fontWeight = FontWeight.Bold)
+                                Text(tr("Publishing…"), fontWeight = FontWeight.Bold)
                             } else {
-                                Text("Publish listing", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text(tr("Publish listing"), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             }
                         }
                     }
@@ -1099,10 +1100,10 @@ fun ProductUploadDialog(
                 )
             },
             title = {
-                Text("Camera Permission Needed", fontWeight = FontWeight.Bold)
+                Text(tr("Camera Permission Needed"), fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("Salog requires camera access to let you capture real product photos for your Personal Shop listings.")
+                Text(tr("Salog requires camera access to let you capture real product photos for your Personal Shop listings."))
             },
             confirmButton = {
                 Button(
@@ -1117,7 +1118,7 @@ fun ProductUploadDialog(
                                     }
                                 )
                             } catch (e: Exception) {
-                                Toast.makeText(context, "Open Settings > Apps > Salog > Permissions to allow the camera.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, tr("Open Settings > Apps > Salog > Permissions to allow the camera."), Toast.LENGTH_LONG).show()
                             }
                         } else {
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -1125,12 +1126,12 @@ fun ProductUploadDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ColorTheme.primary, contentColor = com.example.ui.theme.ColorTheme.onPrimary)
                 ) {
-                    Text(if (cameraPermissionPermanentlyDenied) "Open Settings" else "Grant Permission", color = com.example.ui.theme.ColorTheme.onPrimary)
+                    Text(if (cameraPermissionPermanentlyDenied) tr("Open Settings") else tr("Grant Permission"), color = com.example.ui.theme.ColorTheme.onPrimary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCameraRationale = false }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -1161,10 +1162,10 @@ fun ProductUploadDialog(
                     )
                     repository.updateCurrentUser(updatedUser)
                     giglStationError = null
-                    Toast.makeText(context, "Pickup station saved!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("Pickup station saved!"), Toast.LENGTH_SHORT).show()
                     showSellerGiglStationDialog = false
                 } catch (e: Exception) {
-                    Toast.makeText(context, com.example.util.friendlyError(e, "Could not save your pickup station. Please try again."), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, com.example.util.tr(com.example.util.friendlyError(e, "Could not save your pickup station. Please try again.")), Toast.LENGTH_SHORT).show()
                 }
             }
         )
@@ -1198,11 +1199,11 @@ fun ProductUploadDialog(
 @Composable
 private fun FormHeading(text: String, required: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
+        Text(tr(text), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = com.example.ui.theme.ColorTheme.textPrimary)
         if (required) {
-            Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFFEF2F2)) {
+            Surface(shape = RoundedCornerShape(6.dp), color = com.example.ui.theme.ColorTheme.errorBg) {
                 Text(
-                    "Required",
+                    tr("Required"),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFDC2626),
@@ -1224,18 +1225,18 @@ private fun ProgressStep(label: String, done: Boolean, brand: Color, onClick: ()
     ) {
         Box(
             modifier = Modifier.size(22.dp).clip(CircleShape)
-                .background(if (done) brand else Color(0xFFF3F4F6))
-                .border(1.dp, if (done) brand else Color(0xFFD1D5DB), CircleShape),
+                .background(if (done) brand else com.example.ui.theme.ColorTheme.surfaceVariant)
+                .border(1.dp, if (done) brand else com.example.ui.theme.ColorTheme.borderStrong, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (done) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.height(3.dp))
         Text(
-            label,
+            tr(label),
             fontSize = 10.sp,
             fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (done) brand else Color(0xFF6B7280)
+            color = if (done) brand else com.example.ui.theme.ColorTheme.textSecondary
         )
     }
 }
@@ -1248,11 +1249,11 @@ internal fun FormChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = if (selected) brand else Color.White,
+        color = if (selected) brand else com.example.ui.theme.ColorTheme.surface,
         border = BorderStroke(1.dp, if (selected) brand else com.example.ui.theme.ColorTheme.border)
     ) {
         Text(
-            text,
+            tr(text),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

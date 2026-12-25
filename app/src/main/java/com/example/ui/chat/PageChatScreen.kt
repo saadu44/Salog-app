@@ -1,5 +1,6 @@
 package com.example.ui.chat
 
+import com.example.util.tr
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -87,7 +88,7 @@ fun PageInboxScreen(
             ChatAvatar(url = page.avatarUrl, name = page.name, size = 36.dp)
             Column(Modifier.weight(1f)) {
                 Text(page.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ColorTheme.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Page inbox · shared with your team", fontSize = 12.sp, color = ColorTheme.textMuted)
+                Text(tr("Page inbox · shared with your team"), fontSize = 12.sp, color = ColorTheme.textMuted)
             }
         }
         if (conversations.isEmpty()) {
@@ -97,15 +98,15 @@ fun PageInboxScreen(
                     Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.textMuted, modifier = Modifier.size(38.dp))
                     Spacer(Modifier.height(10.dp))
                     if (diagError != null) {
-                        Text("Couldn't load this Page's inbox", color = ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(tr("Couldn't load this Page's inbox"), color = ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Spacer(Modifier.height(4.dp))
-                        Text("This looks like a connection or permission problem, not an empty inbox. Try switching away from this Page and back, or check your internet connection.", color = ColorTheme.textMuted, fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(tr("This looks like a connection or permission problem, not an empty inbox. Try switching away from this Page and back, or check your internet connection."), color = ColorTheme.textMuted, fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Spacer(Modifier.height(6.dp))
                         Text("($diagError)", color = ColorTheme.textMuted, fontSize = 10.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     } else {
-                        Text("No messages yet", color = ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(tr("No messages yet"), color = ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text("When someone messages this Page, it shows up here for your whole team.", color = ColorTheme.textMuted, fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(tr("When someone messages this Page, it shows up here for your whole team."), color = ColorTheme.textMuted, fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }
@@ -128,8 +129,8 @@ fun PageInboxRow(conv: PageConversation, amPageTeam: Boolean = true, onClick: ()
     val unread = if (amPageTeam) conv.unreadForPage > 0 else conv.unreadForVisitor > 0
     // The visitor is a real person, not a Page - same stale-snapshot fix as elsewhere (posts,
     // comments, reviews): look up their current name/photo instead of the thread-created-time copy.
-    val otherName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv.visitorId, conv.visitorName.ifBlank { "Visitor" })
-        else conv.pageName.ifBlank { "Page" }
+    val otherName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv.visitorId, conv.visitorName.ifBlank { tr("Visitor") })
+        else conv.pageName.ifBlank { tr("Page") }
     val otherAvatar = if (amPageTeam) com.example.ui.components.rememberAuthorAvatar(conv.visitorId, conv.visitorAvatar)
         else conv.pageAvatar
     val iSentLast = if (amPageTeam) conv.lastSenderIsPage else !conv.lastSenderIsPage
@@ -147,7 +148,7 @@ fun PageInboxRow(conv: PageConversation, amPageTeam: Boolean = true, onClick: ()
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                (if (iSentLast) "You: " else "") + conv.lastMessage.ifBlank { "Say hello" },
+                (if (iSentLast) tr("You") + ": " else "") + (if (conv.lastMessage.isBlank()) tr("Say hello") else com.example.util.shownPreview(conv.lastMessage)),
                 fontSize = 12.5.sp,
                 color = if (unread) ColorTheme.textPrimary else ColorTheme.textMuted,
                 fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
@@ -205,7 +206,7 @@ fun PageConversationDetailScreen(
             scope.launch {
                 val url = repository.getVoicePlaybackUrl(pgConvId, m.id, kind = "pgchat")
                 if (url != null) { resolvedVoiceUrls[m.id] = url; VoicePlayback.toggle(url) }
-                else Toast.makeText(context, "Could not play the voice message.", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(context, tr("Could not play the voice message."), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -228,8 +229,8 @@ fun PageConversationDetailScreen(
 
     // Same live visitor name/photo lookup as PageInboxRow above - only when showing the visitor
     // side (amPageTeam); the Page side is correctly left as its own stored name/avatar.
-    val headerName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { "Visitor" })
-        else conv?.pageName.orEmpty().ifBlank { "Page" }
+    val headerName = if (amPageTeam) com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { tr("Visitor") })
+        else conv?.pageName.orEmpty().ifBlank { tr("Page") }
     val headerAvatar = if (amPageTeam) com.example.ui.components.rememberAuthorAvatar(conv?.visitorId.orEmpty(), conv?.visitorAvatar.orEmpty())
         else conv?.pageAvatar.orEmpty()
 
@@ -249,13 +250,13 @@ fun PageConversationDetailScreen(
                     modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 2.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back")) }
                     ChatAvatar(url = headerAvatar, name = headerName, size = 38.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(headerName, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ColorTheme.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (amPageTeam) "Replying as your Page" else "You're messaging this Page",
+                            if (amPageTeam) tr("Replying as your Page") else tr("You're messaging this Page"),
                             fontSize = 11.5.sp, color = ColorTheme.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -266,19 +267,19 @@ fun PageConversationDetailScreen(
             Column(Modifier.background(ColorTheme.surface).navigationBarsPadding().imePadding()) {
                 val reply = replyTo
                 if (reply != null) {
-                    val replyFromName = if (reply.senderIsPage) conv?.pageName.orEmpty().ifBlank { "Page" }
-                        else com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { "Visitor" })
+                    val replyFromName = if (reply.senderIsPage) conv?.pageName.orEmpty().ifBlank { tr("Page") }
+                        else com.example.ui.components.rememberAuthorName(conv?.visitorId.orEmpty(), conv?.visitorName.orEmpty().ifBlank { tr("Visitor") })
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                             .clip(RoundedCornerShape(8.dp)).background(ColorTheme.backgroundSubtle).padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Replying to $replyFromName", fontSize = 11.sp, color = ColorTheme.textMuted)
+                            Text(tr("Replying to $replyFromName"), fontSize = 11.sp, color = ColorTheme.textMuted)
                             Text(reply.messageText.ifBlank { "Message" }, fontSize = 12.5.sp, color = ColorTheme.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { replyTo = null }, modifier = Modifier.size(26.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Cancel reply", modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Close, contentDescription = tr("Cancel reply"), modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -290,7 +291,7 @@ fun PageConversationDetailScreen(
                     OutlinedTextField(
                         value = text, onValueChange = { text = it.take(2000) },   // as in a personal chat (the rules refuse more than 5,000)
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Message...") },
+                        placeholder = { Text(tr("Message...")) },
                         shape = RoundedCornerShape(22.dp),
                         maxLines = 5
                     )
@@ -319,7 +320,7 @@ fun PageConversationDetailScreen(
                                     // ChatScreen.kt's sendText(). Only when the box is still empty,
                                     // so it doesn't clobber something new typed while this was in flight.
                                     if (text.isBlank()) text = toSend
-                                    Toast.makeText(context, friendlyError(e, "Could not send. Try again."), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(friendlyError(e, "Could not send. Try again.")), Toast.LENGTH_SHORT).show()
                                 } finally {
                                     sending = false
                                 }
@@ -328,7 +329,7 @@ fun PageConversationDetailScreen(
                         modifier = Modifier.size(42.dp).clip(CircleShape).background(if (canSend) ColorTheme.primary else ColorTheme.surfaceVariant)
                     ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
+                            Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send"),
                             tint = if (canSend) ColorTheme.onPrimary else ColorTheme.textMuted,
                             modifier = Modifier.size(18.dp)
                         )
@@ -342,13 +343,13 @@ fun PageConversationDetailScreen(
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 if (diagError != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                        Text("Couldn't load this conversation", color = ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(tr("Couldn't load this conversation"), color = ColorTheme.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Spacer(Modifier.height(4.dp))
-                        Text("This looks like a connection or permission problem. Try going back and opening it again.", color = ColorTheme.textMuted, fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(tr("This looks like a connection or permission problem. Try going back and opening it again."), color = ColorTheme.textMuted, fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 } else {
                     Text(
-                        if (amPageTeam) "Say hello 👋" else "Say hello to ${headerName.ifBlank { "this Page" }} 👋",
+                        if (amPageTeam) tr("Say hello 👋") else tr("Say hello to ${headerName.ifBlank { tr("this Page") }} 👋"),
                         color = ColorTheme.textMuted, fontSize = 13.5.sp
                     )
                 }
@@ -389,19 +390,19 @@ fun PageConversationDetailScreen(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete this message?") },
-            text = { Text("It will disappear for both of you.") },
+            title = { Text(tr("Delete this message?")) },
+            text = { Text(tr("It will disappear for both of you.")) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteTarget = null
                     scope.launch {
                         try { repository.deletePageChatMessage(pgConvId, target) }
                         catch (e: CancellationException) { throw e }
-                        catch (e: Throwable) { Toast.makeText(context, friendlyError(e, "Could not delete. Try again."), Toast.LENGTH_SHORT).show() }
+                        catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendlyError(e, "Could not delete. Try again.")), Toast.LENGTH_SHORT).show() }
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr("Delete"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(tr("Cancel")) } }
         )
     }
 
@@ -410,7 +411,7 @@ fun PageConversationDetailScreen(
     reportTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { reportTarget = null },
-            title = { Text("Why are you reporting this?") },
+            title = { Text(tr("Why are you reporting this?")) },
             text = {
                 Column {
                     listOf("Spam", "Harassment or hate", "Nudity or sexual content", "Scam or fraud", "Violence or danger", "Something else").forEach { r ->
@@ -433,16 +434,16 @@ fun PageConversationDetailScreen(
                                     } catch (e: Throwable) {
                                         false
                                     }
-                                    Toast.makeText(context, if (ok) "Thank you. Our team will review it." else "Could not send the report. Check your connection.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, if (ok) tr("Thank you. Our team will review it.") else tr("Could not send the report. Check your connection."), Toast.LENGTH_LONG).show()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(r, modifier = Modifier.fillMaxWidth()) }
+                        ) { Text(tr(r), modifier = Modifier.fillMaxWidth()) }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { reportTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { reportTarget = null }) { Text(tr("Cancel")) } }
         )
     }
 }

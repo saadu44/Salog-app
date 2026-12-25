@@ -1,5 +1,6 @@
 package com.example.ui.groupspages
 
+import com.example.util.tr
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -110,16 +111,16 @@ internal fun timeAgo(ms: Long): String {
     if (ms <= 0L) return ""
     val d = (System.currentTimeMillis() - ms).coerceAtLeast(0L) / 1000
     return when {
-        d < 60 -> "just now"
-        d < 3600 -> "${d / 60} min ago"
-        d < 86400 -> "${d / 3600} h ago"
-        d < 86400 * 7 -> "${d / 86400} d ago"
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+        d < 60 -> tr("just now")
+        d < 3600 -> tr("${d / 60} min ago")
+        d < 86400 -> tr("${d / 3600} h ago")
+        d < 86400 * 7 -> tr("${d / 86400} d ago")
+        else -> java.text.SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(java.util.Date(ms))
     }
 }
 
 internal fun clockTime(ms: Long): String =
-    if (ms <= 0L) "" else java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))
+    if (ms <= 0L) "" else java.text.SimpleDateFormat("h:mm a", com.example.util.appLocale()).format(java.util.Date(ms))
 
 private fun dayLabel(ms: Long): String {
     val now = java.util.Calendar.getInstance()
@@ -127,10 +128,10 @@ private fun dayLabel(ms: Long): String {
     fun sameDay(a: java.util.Calendar, b: java.util.Calendar) = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
     val yesterday = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
     return when {
-        sameDay(now, then) -> "Today"
-        sameDay(yesterday, then) -> "Yesterday"
-        now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) -> java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date(ms))
-        else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+        sameDay(now, then) -> tr("Today")
+        sameDay(yesterday, then) -> tr("Yesterday")
+        now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) -> java.text.SimpleDateFormat("EEE, d MMM", com.example.util.appLocale()).format(java.util.Date(ms))
+        else -> java.text.SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(java.util.Date(ms))
     }
 }
 
@@ -173,18 +174,18 @@ private val REPORT_REASONS = listOf("Spam", "Harassment or hate", "Nudity or sex
 private fun ReasonDialog(title: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(tr(title)) },
         text = {
             Column {
                 REPORT_REASONS.forEach { r ->
                     TextButton(onClick = { onPick(r) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(r, color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth())
+                        Text(tr(r), color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } }
     )
 }
 
@@ -203,17 +204,17 @@ internal fun ContentActionsDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Options") },
+        title = { Text(tr("Options")) },
         text = {
             Column {
-                if (canEdit) TextButton(onClick = { onEdit(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("Edit", color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth()) }
-                if (canReport) TextButton(onClick = { choosingReason = true }, modifier = Modifier.fillMaxWidth()) { Text("Report", color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth()) }
-                if (canBlock) TextButton(onClick = { onBlock(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("Block this person", color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth()) }
-                if (canDelete) TextButton(onClick = { onDelete(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("Delete", color = ColorTheme.error, modifier = Modifier.fillMaxWidth()) }
+                if (canEdit) TextButton(onClick = { onEdit(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text(tr("Edit"), color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth()) }
+                if (canReport) TextButton(onClick = { choosingReason = true }, modifier = Modifier.fillMaxWidth()) { Text(tr("Report"), color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth()) }
+                if (canBlock) TextButton(onClick = { onBlock(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text(tr("Block this person"), color = ColorTheme.textPrimary, modifier = Modifier.fillMaxWidth()) }
+                if (canDelete) TextButton(onClick = { onDelete(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text(tr("Delete"), color = ColorTheme.error, modifier = Modifier.fillMaxWidth()) }
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } }
     )
 }
 
@@ -222,19 +223,19 @@ private fun EditPostDialog(initial: String, onSave: (String) -> Unit, onDismiss:
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit post") },
+        title = { Text(tr("Edit post")) },
         text = {
             OutlinedTextField(value = text, onValueChange = { if (it.length <= 5000) text = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 10)
         },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text(tr("Save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } }
     )
 }
 
 private suspend fun saveEdit(context: android.content.Context, groupId: String, postId: String, text: String, hasMedia: Boolean): Boolean = try {
     GroupService.editPost(groupId, postId, text, hasMedia); true
 } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show(); false
+    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show(); false
 }
 
 private suspend fun sendReport(
@@ -243,18 +244,18 @@ private suspend fun sendReport(
 ) {
     try {
         GroupService.report(myUid, groupId, kind, targetId, parentId, ownerId, preview, reason)
-        Toast.makeText(context, "Thank you. Our team will review it.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, tr("Thank you. Our team will review it."), Toast.LENGTH_LONG).show()
     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-        Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
     }
 }
 
 private suspend fun blockPerson(context: android.content.Context, myUid: String, target: String) {
     try {
         BlockList.block(myUid, target)
-        Toast.makeText(context, "Blocked. You will not see this person in groups any more.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, tr("Blocked. You will not see this person in groups any more."), Toast.LENGTH_LONG).show()
     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-        Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -265,7 +266,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
     BackHandler { onBack() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    fun toast(msg: String) = Toast.makeText(context, com.example.util.tr(msg), Toast.LENGTH_SHORT).show()
 
     var gotFirst by remember(groupId) { mutableStateOf(false) }
     val group by remember(groupId) { GroupService.groupFlow(groupId).onEach { gotFirst = true } }.collectAsState(initial = null)
@@ -289,19 +290,19 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
         // ---- header
         Surface(color = ColorTheme.surface, border = BorderStroke(1.dp, ColorTheme.border), modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ColorTheme.textPrimary) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = ColorTheme.textPrimary) }
                 if (g != null) {
                     GroupAvatar(g.avatarUrl, g.name, 40.dp, RoundedCornerShape(10.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(g.name, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            (if (g.isPrivate) "Private group" else "Public group") + " • ${g.membersCount} member" + if (g.membersCount == 1) "" else "s",
+                            tr(if (g.isPrivate) "Private group" else "Public group") + " • " + tr(if (g.membersCount == 1) "1 member" else "${g.membersCount} members"),
                             color = ColorTheme.textSecondary, fontSize = 12.sp
                         )
                     }
                     if (g.isAdmin(myUid)) {
-                        IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, contentDescription = "Group settings", tint = ColorTheme.textPrimary) }
+                        IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, contentDescription = tr("Group settings"), tint = ColorTheme.textPrimary) }
                     }
                 } else Spacer(Modifier.weight(1f))
             }
@@ -310,7 +311,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
         if (g == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (!gotFirst) CircularProgressIndicator(color = ColorTheme.primary)
-                else Text("This group no longer exists.", color = ColorTheme.textSecondary)
+                else Text(tr("This group no longer exists."), color = ColorTheme.textSecondary)
             }
         } else {
             val isMember = g.isMember(myUid)
@@ -325,13 +326,13 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(44.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("This is a private group", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(tr("This is a private group"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Spacer(Modifier.height(6.dp))
                     if (g.description.isNotBlank()) {
                         Text(g.description, color = ColorTheme.textSecondary, fontSize = 13.sp)
                         Spacer(Modifier.height(6.dp))
                     }
-                    Text("Only members can see the chat and posts. Ask the admins to let you in.", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                    Text(tr("Only members can see the chat and posts. Ask the admins to let you in."), color = ColorTheme.textSecondary, fontSize = 13.sp)
                     Spacer(Modifier.height(16.dp))
                     Button(
                         enabled = !busy && author != null,
@@ -349,7 +350,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            if (requested) "Request sent – tap to cancel" else "Ask to join",
+                            if (requested) tr("Request sent – tap to cancel") else tr("Ask to join"),
                             color = if (requested) ColorTheme.textSecondary else ColorTheme.onPrimary, fontWeight = FontWeight.Bold
                         )
                     }
@@ -359,7 +360,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                 if (!isMember) {
                     Surface(color = ColorTheme.primaryTint, modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Join this group to chat, post and comment.", color = ColorTheme.textPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            Text(tr("Join this group to chat, post and comment."), color = ColorTheme.textPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                             Button(
                                 enabled = !busy && myUid.isNotBlank(),
                                 onClick = {
@@ -372,7 +373,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                            ) { Text("Join", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                            ) { Text(tr("Join"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                         }
                     }
                 }
@@ -380,7 +381,7 @@ fun GroupDetailScreen(repository: SalogRepository, groupId: String, onBack: () -
                 TabRow(selectedTabIndex = tab, containerColor = ColorTheme.surface, contentColor = ColorTheme.primary) {
                     listOf("Chat", "Posts", "Members").forEachIndexed { i, label ->
                         Tab(selected = tab == i, onClick = { tab = i }, text = {
-                            Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, fontSize = 13.5.sp,
+                            Text(tr(label), fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, fontSize = 13.5.sp,
                                 color = if (tab == i) ColorTheme.primary else ColorTheme.textSecondary)
                         })
                     }
@@ -451,7 +452,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                     val url = ImageUploader.upload(context, repository, uri) { status = it }
                     GroupService.sendMessage(group.id, a, "", url)
                 } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
                 }
                 status = ""; sending = false
             }
@@ -461,7 +462,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                Text("No messages yet. Say hello!", color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
+                Text(tr("No messages yet. Say hello!"), color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
             }
             LazyColumn(
                 state = listState, modifier = Modifier.fillMaxSize(),
@@ -507,9 +508,9 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 coil.compose.SubcomposeAsyncImage(
-                                                    model = m.mediaUrl, contentDescription = "Photo", contentScale = ContentScale.Crop,
+                                                    model = m.mediaUrl, contentDescription = tr("Photo"), contentScale = ContentScale.Crop,
                                                     loading = { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp), color = if (mine) ColorTheme.onPrimary else ColorTheme.primary) },
-                                                    error = { Icon(Icons.Default.BrokenImage, contentDescription = "Photo could not load", tint = ColorTheme.textMuted) },
+                                                    error = { Icon(Icons.Default.BrokenImage, contentDescription = tr("Photo could not load"), tint = ColorTheme.textMuted) },
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }
@@ -534,7 +535,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                     onClick = { scope.launch { listState.animateScrollToItem(rows.lastIndex) } },
                     containerColor = ColorTheme.surface, contentColor = ColorTheme.primary,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Go to newest message") }
+                ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = tr("Go to newest message")) }
             }
         }
 
@@ -544,11 +545,11 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
             Surface(color = ColorTheme.surface, border = BorderStroke(1.dp, ColorTheme.border), modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
                 Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(enabled = !sending, onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                        Icon(Icons.Default.Image, contentDescription = "Send a photo", tint = ColorTheme.primary)
+                        Icon(Icons.Default.Image, contentDescription = tr("Send a photo"), tint = ColorTheme.primary)
                     }
                     OutlinedTextField(
                         value = text, onValueChange = { text = it.take(2000) },
-                        placeholder = { Text("Message", fontSize = 14.sp) },
+                        placeholder = { Text(tr("Message"), fontSize = 14.sp) },
                         shape = RoundedCornerShape(24.dp), maxLines = 4,
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = ColorTheme.primary, unfocusedBorderColor = ColorTheme.border),
                         modifier = Modifier.weight(1f)
@@ -563,7 +564,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                                 sending = true
                                 try { GroupService.sendMessage(group.id, a, t) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                                     text = t
-                                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
                                 }
                                 sending = false
                             }
@@ -571,7 +572,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
                     ) {
                         Surface(shape = CircleShape, color = if (text.isNotBlank()) ColorTheme.primary else ColorTheme.surfaceVariant, modifier = Modifier.size(40.dp)) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = if (text.isNotBlank()) ColorTheme.onPrimary else ColorTheme.textMuted, modifier = Modifier.size(20.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send"), tint = if (text.isNotBlank()) ColorTheme.onPrimary else ColorTheme.textMuted, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -579,7 +580,7 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
             }
         } else {
             Surface(color = ColorTheme.surfaceVariant, modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-                Text("Join the group to send messages.", color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
+                Text(tr("Join the group to send messages."), color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
             }
         }
     }
@@ -599,14 +600,14 @@ private fun GroupChatTab(repository: SalogRepository, group: GroupInfo, myUid: S
     toDelete?.let { m ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("Delete this message?") },
+            title = { Text(tr("Delete this message?")) },
             confirmButton = {
                 TextButton(onClick = {
                     toDelete = null
-                    scope.launch { try { GroupService.deleteMessage(group.id, m.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
-                }) { Text("Delete", color = ColorTheme.error) }
+                    scope.launch { try { GroupService.deleteMessage(group.id, m.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
+                }) { Text(tr("Delete"), color = ColorTheme.error) }
             },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -652,7 +653,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                 Column(modifier = Modifier.padding(12.dp)) {
                     OutlinedTextField(
                         value = text, onValueChange = { text = it.take(5000) },
-                        placeholder = { Text("Write something to the group…", fontSize = 14.sp) },
+                        placeholder = { Text(tr("Write something to the group…"), fontSize = 14.sp) },
                         shape = RoundedCornerShape(12.dp), minLines = 2, maxLines = 6,
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = ColorTheme.primary, unfocusedBorderColor = ColorTheme.border),
                         modifier = Modifier.fillMaxWidth()
@@ -668,18 +669,18 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                                 }
                             }
                             Spacer(Modifier.width(10.dp))
-                            Text(if (pickedType == "IMAGE") "Photo attached" else "Video attached", color = ColorTheme.textSecondary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { pickedUri = null; pickedType = "" }, enabled = !posting) { Icon(Icons.Default.Close, contentDescription = "Remove") }
+                            Text(if (pickedType == "IMAGE") tr("Photo attached") else tr("Video attached"), color = ColorTheme.textSecondary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { pickedUri = null; pickedType = "" }, enabled = !posting) { Icon(Icons.Default.Close, contentDescription = tr("Remove")) }
                         }
                     }
                     if (status.isNotBlank()) Text(status, color = ColorTheme.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(enabled = !posting, onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Photo")
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Photo"))
                         }
                         TextButton(enabled = !posting, onClick = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }) {
-                            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Video")
+                            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Video"))
                         }
                         Spacer(Modifier.weight(1f))
                         Button(
@@ -708,12 +709,12 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                                         GroupService.createPost(group.id, a, t, url, if (url.isBlank()) "" else type)
                                     } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                                         text = t; pickedUri = uri; pickedType = type
-                                        Toast.makeText(context, friendly(e), Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_LONG).show()
                                     }
                                     status = ""; posting = false
                                 }
                             }
-                        ) { Text(if (posting) "Please wait…" else "Post", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
+                        ) { Text(if (posting) tr("Please wait…") else tr("Post"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -721,7 +722,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
 
         if (posts.isEmpty()) item(key = "empty") {
             Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
-                Text("No posts yet.", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                Text(tr("No posts yet."), color = ColorTheme.textSecondary, fontSize = 13.sp)
             }
         }
 
@@ -729,7 +730,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
             GroupPostCard(
                 post = p, myUid = myUid, canInteract = canWrite,
                 onLike = {
-                    scope.launch { try { GroupService.toggleLike(group.id, p.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+                    scope.launch { try { GroupService.toggleLike(group.id, p.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
                 },
                 onComments = { commentsFor = p },
                 onPlayVideo = {
@@ -789,7 +790,7 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
     toDelete?.let { p ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("Delete this post?") },
+            title = { Text(tr("Delete this post?")) },
             confirmButton = {
                 TextButton(onClick = {
                     toDelete = null
@@ -797,11 +798,11 @@ private fun GroupPostsTab(repository: SalogRepository, group: GroupInfo, myUid: 
                         try {
                             GroupService.deletePost(group.id, p.id)
                             if (p.mediaType == "VIDEO" && p.senderId == myUid) VideoUploader.deleteRemote(repository, p.mediaUrl)
-                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() }
+                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() }
                     }
-                }) { Text("Delete", color = ColorTheme.error) }
+                }) { Text(tr("Delete"), color = ColorTheme.error) }
             },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -829,7 +830,7 @@ private fun GroupPostCard(
                     Text(senderDisplayName(post.senderId, post.senderName, post.senderPageId, post.senderPageName), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(timeAgo(post.createdAt), color = ColorTheme.textMuted, fontSize = 11.5.sp)
                 }
-                IconButton(onClick = onMore) { Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = ColorTheme.textSecondary) }
+                IconButton(onClick = onMore) { Icon(Icons.Default.MoreVert, contentDescription = tr("Options"), tint = ColorTheme.textSecondary) }
             }
             if (post.text.isNotBlank()) {
                 Text(post.text, color = ColorTheme.textPrimary, fontSize = 14.5.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -842,9 +843,9 @@ private fun GroupPostCard(
                         modifier = Modifier.fillMaxWidth().aspectRatio(urlRatio(post.mediaUrl).coerceIn(0.75f, 1.78f)).background(Color(0xFF0F0F14)).clickable { onPlayVideo() },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (poster != null) androidx.compose.foundation.Image(bitmap = poster.asImageBitmap(), contentDescription = "Video", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        if (poster != null) androidx.compose.foundation.Image(bitmap = poster.asImageBitmap(), contentDescription = tr("Video"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.6f), border = BorderStroke(2.dp, Color.White), modifier = Modifier.size(54.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(32.dp)) }
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PlayArrow, contentDescription = tr("Play"), tint = Color.White, modifier = Modifier.size(32.dp)) }
                         }
                     }
                 } else {
@@ -853,13 +854,13 @@ private fun GroupPostCard(
             }
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { if (canInteract) onLike() else Toast.makeText(context, "Join the group to like posts.", Toast.LENGTH_SHORT).show() }) {
-                    Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = "Like", tint = if (liked) ColorTheme.error else ColorTheme.textSecondary, modifier = Modifier.size(20.dp))
+                TextButton(onClick = { if (canInteract) onLike() else Toast.makeText(context, tr("Join the group to like posts."), Toast.LENGTH_SHORT).show() }) {
+                    Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = tr("Like"), tint = if (liked) ColorTheme.error else ColorTheme.textSecondary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("${post.likesCount}", color = ColorTheme.textSecondary, fontSize = 13.sp)
                 }
                 TextButton(onClick = onComments) {
-                    Icon(Icons.Default.ChatBubbleOutline, contentDescription = "Comments", tint = ColorTheme.textSecondary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.ChatBubbleOutline, contentDescription = tr("Comments"), tint = ColorTheme.textSecondary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("${post.commentsCount}", color = ColorTheme.textSecondary, fontSize = 13.sp)
                 }
@@ -880,7 +881,7 @@ private fun GroupVideoDialog(url: String, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxSize()
             )
             IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)).padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = Color.White)
             }
         }
     }
@@ -936,10 +937,10 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    "Comments (${comments.count { it.parentId.isBlank() || comments.any { c -> c.id == it.parentId } }})",
+                    tr("Comments (${comments.count { it.parentId.isBlank() || comments.any { c -> c.id == it.parentId } }})"),
                     fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ColorTheme.textPrimary
                 )
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close") }
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close")) }
             }
             HorizontalDivider(color = ColorTheme.border)
 
@@ -947,7 +948,7 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, tint = ColorTheme.textMuted, modifier = Modifier.size(36.dp))
-                        Text("No comments yet. Start the conversation!", color = ColorTheme.textSecondary, fontSize = 13.sp)
+                        Text(tr("No comments yet. Start the conversation!"), color = ColorTheme.textSecondary, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -974,7 +975,7 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
                         modifier = Modifier.padding(top = 6.dp, start = 4.dp)
                     ) {
                         Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.primary, modifier = Modifier.size(13.dp))
-                        Text("Commenting as ${author.pageName}", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = ColorTheme.primary)
+                        Text(tr("Commenting as ${author.pageName}"), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = ColorTheme.primary)
                     }
                 }
                 CommentComposer(
@@ -1000,14 +1001,14 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Throwable) {
-                                    Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show()
                                 } finally { sending = false }
                             }
                         }
                     }
                 )
             } else {
-                Text("Join the group to comment.", color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
+                Text(tr("Join the group to comment."), color = ColorTheme.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
             }
         }
     }
@@ -1026,7 +1027,7 @@ fun GroupCommentsDialog(group: GroupInfo, post: GroupPost, myUid: String, author
         )
     }
     DeleteCommentDialog(ui, replyCount = ui.pendingDelete?.let { d -> comments.count { it.parentId == d.id } } ?: 0) { c ->
-        scope.launch { try { GroupService.deleteComment(group.id, post.id, c.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+        scope.launch { try { GroupService.deleteComment(group.id, post.id, c.id) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
     }
     likersFor?.let { c ->
         com.example.ui.components.LikersSheet(
@@ -1057,14 +1058,14 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
     var pendingRemove by remember { mutableStateOf<Pair<GroupMember, Boolean>?>(null) }   // member + ban?
 
     fun run(block: suspend () -> Unit) {
-        scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+        scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (group.description.isNotBlank()) item(key = "about") {
             Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = ColorTheme.surface), border = BorderStroke(1.dp, ColorTheme.border), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("About", fontWeight = FontWeight.Bold, color = ColorTheme.textPrimary, fontSize = 13.5.sp)
+                    Text(tr("About"), fontWeight = FontWeight.Bold, color = ColorTheme.textPrimary, fontSize = 13.5.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(group.description, color = ColorTheme.textSecondary, fontSize = 13.sp)
                 }
@@ -1072,21 +1073,21 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
         }
 
         if (requests.isNotEmpty()) {
-            item(key = "req_title") { Text("Waiting to join (${requests.size})", fontWeight = FontWeight.Bold, color = ColorTheme.textPrimary, fontSize = 14.sp) }
+            item(key = "req_title") { Text(tr("Waiting to join (${requests.size})"), fontWeight = FontWeight.Bold, color = ColorTheme.textPrimary, fontSize = 14.sp) }
             items(requests.distinctBy { it.userId }, key = { "req_" + it.userId }) { r ->
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = ColorTheme.warningBg), modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         PersonAvatar(r.userId, r.avatarUrl, r.name, 38.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(personName(r.userId, r.name.ifBlank { "Salog member" }), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = { run { GroupService.decline(group.id, r.userId) } }) { Icon(Icons.Default.Close, contentDescription = "Decline", tint = ColorTheme.error) }
-                        IconButton(onClick = { run { GroupService.approve(group.id, r.userId) } }) { Icon(Icons.Default.Check, contentDescription = "Accept", tint = ColorTheme.success) }
+                        Text(personName(r.userId, r.name.ifBlank { tr("Salog member") }), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = { run { GroupService.decline(group.id, r.userId) } }) { Icon(Icons.Default.Close, contentDescription = tr("Decline"), tint = ColorTheme.error) }
+                        IconButton(onClick = { run { GroupService.approve(group.id, r.userId) } }) { Icon(Icons.Default.Check, contentDescription = tr("Accept"), tint = ColorTheme.success) }
                     }
                 }
             }
         }
 
-        item(key = "members_title") { Text("Members (${group.membersCount})", fontWeight = FontWeight.Bold, color = ColorTheme.textPrimary, fontSize = 14.sp) }
+        item(key = "members_title") { Text(tr("Members (${group.membersCount})"), fontWeight = FontWeight.Bold, color = ColorTheme.textPrimary, fontSize = 14.sp) }
         items(members.filter { it.userId !in blocked }.distinctBy { it.userId }, key = { "m_" + it.userId }) { m ->
             val role = when { group.isCreator(m.userId) -> "Creator"; group.isAdmin(m.userId) -> "Admin"; else -> "" }
             val canManage = isAdmin && !group.isCreator(m.userId) && m.userId != myUid && (isCreator || !group.isAdmin(m.userId))
@@ -1099,32 +1100,32 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
                 PersonAvatar(m.userId, m.avatarUrl, m.name, 40.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(personName(m.userId, m.name) + if (m.userId == myUid) " (you)" else "", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (role.isNotBlank()) Text(role, color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(personName(m.userId, m.name) + if (m.userId == myUid) tr(" (you)") else "", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (role.isNotBlank()) Text(tr(role), color = ColorTheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
                 if (m.userId != myUid) {
                     Box {
-                        IconButton(onClick = { menuFor = m.userId }) { Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = ColorTheme.textSecondary) }
+                        IconButton(onClick = { menuFor = m.userId }) { Icon(Icons.Default.MoreVert, contentDescription = tr("Options"), tint = ColorTheme.textSecondary) }
                         DropdownMenu(expanded = menuFor == m.userId, onDismissRequest = { menuFor = null }) {
                             if (canManage) {
                                 if (isCreator) {
                                     val theyAreAdmin = m.userId in group.adminIds
                                     DropdownMenuItem(
-                                        text = { Text(if (theyAreAdmin) "Remove as admin" else "Make admin") },
+                                        text = { Text(if (theyAreAdmin) tr("Remove as admin") else tr("Make admin")) },
                                         onClick = { menuFor = null; run { GroupService.setAdmin(group.id, m.userId, !theyAreAdmin) } }
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Remove from group", color = ColorTheme.error) },
+                                    text = { Text(tr("Remove from group"), color = ColorTheme.error) },
                                     onClick = { menuFor = null; pendingRemove = m to false }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Remove and ban", color = ColorTheme.error) },
+                                    text = { Text(tr("Remove and ban"), color = ColorTheme.error) },
                                     onClick = { menuFor = null; pendingRemove = m to true }
                                 )
                             }
-                            DropdownMenuItem(text = { Text("Report") }, onClick = { menuFor = null; reportMember = m })
-                            DropdownMenuItem(text = { Text("Block") }, onClick = { menuFor = null; scope.launch { blockPerson(context, myUid, m.userId) } })
+                            DropdownMenuItem(text = { Text(tr("Report")) }, onClick = { menuFor = null; reportMember = m })
+                            DropdownMenuItem(text = { Text(tr("Block")) }, onClick = { menuFor = null; scope.launch { blockPerson(context, myUid, m.userId) } })
                         }
                     }
                 }
@@ -1134,15 +1135,15 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
         item(key = "safety") {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (!isCreator) OutlinedButton(onClick = { reportGroup = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Report group", fontSize = 12.5.sp) }
-                if (blocked.isNotEmpty()) OutlinedButton(onClick = { showBlocked = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Blocked (${blocked.size})", fontSize = 12.5.sp) }
+                if (!isCreator) OutlinedButton(onClick = { reportGroup = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(tr("Report group"), fontSize = 12.5.sp) }
+                if (blocked.isNotEmpty()) OutlinedButton(onClick = { showBlocked = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(tr("Blocked (${blocked.size})"), fontSize = 12.5.sp) }
             }
         }
 
         if (group.isMember(myUid) && !isCreator) item(key = "leave") {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, ColorTheme.error)) {
-                Text("Leave group", color = ColorTheme.error, fontWeight = FontWeight.Bold)
+                Text(tr("Leave group"), color = ColorTheme.error, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1150,14 +1151,14 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
     pendingRemove?.let { (m, ban) ->
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
-            title = { Text(if (ban) "Remove and ban ${m.name}?" else "Remove ${m.name} from the group?") },
-            text = { Text(if (ban) "They are removed now and can never join this group again." else "They are removed now. They can join again if the group allows it.") },
+            title = { Text(if (ban) tr("Remove and ban ${m.name}?") else tr("Remove ${m.name} from the group?")) },
+            text = { Text(if (ban) tr("They are removed now and can never join this group again.") else tr("They are removed now. They can join again if the group allows it.")) },
             confirmButton = {
                 TextButton(onClick = { pendingRemove = null; run { GroupService.removeMember(group.id, m.userId, ban = ban) } }) {
-                    Text(if (ban) "Remove and ban" else "Remove", color = ColorTheme.error)
+                    Text(if (ban) tr("Remove and ban") else tr("Remove"), color = ColorTheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text(tr("Cancel")) } }
         )
     }
 
@@ -1178,9 +1179,9 @@ private fun GroupMembersTab(group: GroupInfo, myUid: String, author: GroupAuthor
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave this group?") },
-            confirmButton = { TextButton(onClick = { confirmLeave = false; run { GroupService.leave(group.id, myUid); onLeft() } }) { Text("Leave", color = ColorTheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } }
+            title = { Text(tr("Leave this group?")) },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; run { GroupService.leave(group.id, myUid); onLeft() } }) { Text(tr("Leave"), color = ColorTheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -1205,42 +1206,42 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
     Dialog(onDismissRequest = { if (!saving) onDismiss() }) {
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = ColorTheme.surface), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Group settings", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ColorTheme.textPrimary)
+                Text(tr("Group settings"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ColorTheme.textPrimary)
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (newPhoto != null) AsyncImage(model = newPhoto, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)))
                     else GroupAvatar(group.avatarUrl, group.name, 52.dp, RoundedCornerShape(12.dp))
                     Spacer(Modifier.width(10.dp))
-                    TextButton(enabled = !saving, onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Change photo") }
+                    TextButton(enabled = !saving, onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(tr("Change photo")) }
                 }
-                OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text(tr("Group name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(value = category, onValueChange = { category = it.take(30) }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = category, onValueChange = { category = it.take(30) }, label = { Text(tr("Category")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(value = desc, onValueChange = { desc = it.take(500) }, label = { Text("Description & rules") }, modifier = Modifier.fillMaxWidth().height(100.dp))
+                OutlinedTextField(value = desc, onValueChange = { desc = it.take(500) }, label = { Text(tr("Description & rules")) }, modifier = Modifier.fillMaxWidth().height(100.dp))
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Private group", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary, fontSize = 14.sp)
-                        Text("Only members see the chat and posts; people must ask to join.", color = ColorTheme.textSecondary, fontSize = 11.5.sp)
+                        Text(tr("Private group"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary, fontSize = 14.sp)
+                        Text(tr("Only members see the chat and posts; people must ask to join."), color = ColorTheme.textSecondary, fontSize = 11.5.sp)
                     }
                     Switch(checked = isPrivate, onCheckedChange = { isPrivate = it }, enabled = !saving)
                 }
                 if (group.bannedIds.isNotEmpty()) {
                     val banned by produceState<List<GroupMember>>(emptyList(), group.bannedIds) { value = GroupService.loadMembers(group.bannedIds) }
                     Spacer(Modifier.height(10.dp))
-                    Text("Banned people (${group.bannedIds.size})", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary, fontSize = 14.sp)
+                    Text(tr("Banned people (${group.bannedIds.size})"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary, fontSize = 14.sp)
                     banned.forEach { m ->
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(personName(m.userId, m.name), modifier = Modifier.weight(1f), color = ColorTheme.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TextButton(onClick = { scope.launch { try { GroupService.unban(group.id, m.userId) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } } }) { Text("Allow back") }
+                            TextButton(onClick = { scope.launch { try { GroupService.unban(group.id, m.userId) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } } }) { Text(tr("Allow back")) }
                         }
                     }
                 }
                 if (status.isNotBlank()) Text(status, color = ColorTheme.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    OutlinedButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.weight(1f)) { Text(tr("Cancel")) }
                     Button(
                         enabled = !saving, modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary),
@@ -1254,17 +1255,17 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
                                     GroupService.updateInfo(group.id, name, desc, category, isPrivate, avatar)
                                     onDismiss()
                                 } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                                    Toast.makeText(context, friendly(e), Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_LONG).show()
                                 }
                                 status = ""; saving = false
                             }
                         }
-                    ) { Text(if (saving) "Saving…" else "Save", color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (saving) tr("Saving…") else tr("Save"), color = ColorTheme.onPrimary, fontWeight = FontWeight.Bold) }
                 }
                 if (isCreator) {
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { confirmDelete = true }, enabled = !saving, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text("Delete group", color = ColorTheme.error, fontWeight = FontWeight.Bold)
+                        Text(tr("Delete group"), color = ColorTheme.error, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1274,19 +1275,19 @@ private fun GroupSettingsDialog(repository: SalogRepository, group: GroupInfo, i
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this group?") },
-            text = { Text("The group, its chat and all its posts will be removed for everybody. This cannot be undone.") },
+            title = { Text(tr("Delete this group?")) },
+            text = { Text(tr("The group, its chat and all its posts will be removed for everybody. This cannot be undone.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch {
                         try { GroupService.deleteGroup(group.id); onDeleted() } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                            Toast.makeText(context, friendly(e), Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_LONG).show()
                         }
                     }
-                }) { Text("Delete", color = ColorTheme.error) }
+                }) { Text(tr("Delete"), color = ColorTheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -1299,21 +1300,21 @@ private fun BlockedPeopleDialog(myUid: String, blocked: Set<String>, onDismiss: 
     val people by produceState<List<GroupMember>>(emptyList(), blocked) { value = GroupService.loadMembers(blocked.toList()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Blocked people") },
+        title = { Text(tr("Blocked people")) },
         text = {
-            if (blocked.isEmpty()) Text("Nobody is blocked.", color = ColorTheme.textSecondary)
+            if (blocked.isEmpty()) Text(tr("Nobody is blocked."), color = ColorTheme.textSecondary)
             else LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                 items(people.distinctBy { it.userId }, key = { it.userId }) { m ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         PersonAvatar(m.userId, m.avatarUrl, m.name, 36.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(personName(m.userId, m.name), modifier = Modifier.weight(1f), color = ColorTheme.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton(onClick = { scope.launch { try { BlockList.unblock(myUid, m.userId) } catch (e: CancellationException) { throw e } catch (_: Throwable) {} } }) { Text("Unblock") }
+                        TextButton(onClick = { scope.launch { try { BlockList.unblock(myUid, m.userId) } catch (e: CancellationException) { throw e } catch (_: Throwable) {} } }) { Text(tr("Unblock")) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Done")) } }
     )
 }
 
@@ -1370,7 +1371,7 @@ fun GroupFeedPost(
                 GroupAvatar(group.avatarUrl, group.name, 22.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(group.name, color = ColorTheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                Text("Group", color = ColorTheme.textMuted, fontSize = 11.sp)
+                Text(tr("Group"), color = ColorTheme.textMuted, fontSize = 11.sp)
             }
             com.example.ui.home.PostCard(
                 post = asPost,
@@ -1382,7 +1383,7 @@ fun GroupFeedPost(
                         likedBy = if (was) post.likedBy - myUid else post.likedBy + myUid,
                         likesCount = (post.likesCount + if (was) -1 else 1).coerceAtLeast(0)
                     )
-                    scope.launch { try { GroupService.toggleLike(group.id, before.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { post = before; Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() } }
+                    scope.launch { try { GroupService.toggleLike(group.id, before.id, myUid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { post = before; Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() } }
                 },
                 onCommentClick = { showComments = true },
                 onShareClick = {
@@ -1404,7 +1405,7 @@ fun GroupFeedPost(
                 onEditClick = { editing = true },
                 onDeleteClick = { confirmDelete = true },
                 onReportClick = { reporting = true },
-                onCopyLinkClick = { Toast.makeText(context, "Open the group to share its posts.", Toast.LENGTH_SHORT).show() },
+                onCopyLinkClick = { Toast.makeText(context, tr("Open the group to share its posts."), Toast.LENGTH_SHORT).show() },
                 onHideClick = { onDeleted(post.id) },
                 isOwnerOverride = mine
             )
@@ -1433,7 +1434,7 @@ fun GroupFeedPost(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this post?") },
+            title = { Text(tr("Delete this post?")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -1445,11 +1446,11 @@ fun GroupFeedPost(
                             // the uploaded video file orphaned in storage forever.
                             if (post.mediaType == "VIDEO" && post.senderId == myUid) VideoUploader.deleteRemote(repository, post.mediaUrl)
                             onDeleted(post.id)
-                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, friendly(e), Toast.LENGTH_SHORT).show() }
+                        } catch (e: CancellationException) { throw e } catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendly(e)), Toast.LENGTH_SHORT).show() }
                     }
-                }) { Text("Delete", color = ColorTheme.error) }
+                }) { Text(tr("Delete"), color = ColorTheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } }
         )
     }
 }

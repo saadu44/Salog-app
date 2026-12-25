@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -50,7 +51,7 @@ fun OfflineBanner() {
             modifier = Modifier.fillMaxWidth().background(Color(0xFF374151)).padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("No internet. Showing saved content.", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(tr("No internet. Showing saved content."), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

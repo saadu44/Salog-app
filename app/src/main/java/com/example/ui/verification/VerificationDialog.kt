@@ -1,5 +1,6 @@
 package com.example.ui.verification
 
+import com.example.util.tr
 import com.example.ui.components.textHeight
 import android.content.Intent
 import android.net.Uri
@@ -78,7 +79,7 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
     val days = info?.optInt("days", 30) ?: 30
     val expiresAt = info?.optLong("expiresAt", 0L) ?: 0L
     val money = remember(price) { "₦" + NumberFormat.getNumberInstance(Locale.US).format(price.toLong()) }
-    val dateText = remember(expiresAt) { if (expiresAt > 0) SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(expiresAt)) else "" }
+    val dateText = remember(expiresAt) { if (expiresAt > 0) SimpleDateFormat("d MMM yyyy", com.example.util.appLocale()).format(Date(expiresAt)) else "" }
     val canRenew = status == "ACTIVE" && expiresAt > 0 && expiresAt - System.currentTimeMillis() < 7L * 24 * 3600 * 1000
 
     fun pay() {
@@ -93,10 +94,10 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                     if (url.startsWith("https://")) {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         waitingPayment = true
-                    } else Toast.makeText(context, "Payment could not start. Try again.", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, tr("Payment could not start. Try again."), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Throwable) { Toast.makeText(context, friendlyError(e, "Payment could not start. Try again."), Toast.LENGTH_LONG).show() }
+            catch (e: Throwable) { Toast.makeText(context, com.example.util.tr(friendlyError(e, "Payment could not start. Try again.")), Toast.LENGTH_LONG).show() }
             finally { busy = false }
         }
     }
@@ -106,59 +107,59 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
         Surface(color = ColorTheme.background, modifier = Modifier.fillMaxSize().then(safeModifier)) {
             Column(Modifier.fillMaxSize().padding(bottom = navBottom).imePadding()) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close", tint = ColorTheme.textPrimary) }
-                    Text("Blue tick", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = ColorTheme.textPrimary) }
+                    Text(tr("Blue tick"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
                 HorizontalDivider(color = ColorTheme.border)
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (subjectName.isNotBlank()) Text(subjectName, color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     when {
                         info == null && loadError != null -> {
-                            Text(loadError!!, color = ColorTheme.textSecondary)
-                            OutlinedButton(onClick = { loadError = null; reload++ }) { Text("Try again") }
+                            Text(tr(loadError!!), color = ColorTheme.textSecondary)
+                            OutlinedButton(onClick = { loadError = null; reload++ }) { Text(tr("Try again")) }
                         }
                         info == null -> CircularProgressIndicator(color = ColorTheme.primary)
                         else -> {
                             if (status == "ACTIVE") {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ColorTheme.info, modifier = Modifier.size(26.dp))
-                                    Text("You are verified", color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                    Text(tr("You are verified"), color = ColorTheme.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                 }
-                                Text(if (expiresAt > 0) "Your blue tick is active until $dateText." else "Your blue tick is active and has no end date.", color = ColorTheme.textSecondary)
+                                Text(if (expiresAt > 0) tr("Your blue tick is active until $dateText.") else tr("Your blue tick is active and has no end date."), color = ColorTheme.textSecondary)
                                 if (canRenew && priceKnown) {
-                                    Text("It ends soon. Renew now to keep it without a break. $money adds $days more days.", color = ColorTheme.textSecondary)
+                                    Text(tr("It ends soon. Renew now to keep it without a break. $money adds $days more days."), color = ColorTheme.textSecondary)
                                     PayButton(busy, "Renew for $money", ::pay)
                                 }
                             } else {
-                                Text("A blue tick shows people that Salog has checked your ${if (kind == "PAGE") "business" else "identity"}. It builds trust and helps you sell.", color = ColorTheme.textSecondary, lineHeight = 20.sp)
+                                Text(tr("A blue tick shows people that Salog has checked your ${if (kind == "PAGE") "business" else "identity"}. It builds trust and helps you sell."), color = ColorTheme.textSecondary, lineHeight = 20.sp)
                                 Surface(shape = RoundedCornerShape(12.dp), color = ColorTheme.surface, border = BorderStroke(1.dp, ColorTheme.border)) {
                                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("How it works", fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
-                                        Text("1. Tell us about yourself and send your request.", color = ColorTheme.textSecondary, fontSize = 13.sp)
-                                        Text("2. Salog checks it by hand.", color = ColorTheme.textSecondary, fontSize = 13.sp)
-                                        Text(if (!priceKnown) "3. If approved, you pay for the tick. It lasts $days days." else if (price > 0) "3. If approved, you pay $money. The tick lasts $days days." else "3. If approved, you get your tick.", color = ColorTheme.textSecondary, fontSize = 13.sp)
-                                        Text("Paying does not skip the check. If we say no, you pay nothing.", color = ColorTheme.textMuted, fontSize = 12.sp)
+                                        Text(tr("How it works"), fontWeight = FontWeight.SemiBold, color = ColorTheme.textPrimary)
+                                        Text(tr("1. Tell us about yourself and send your request."), color = ColorTheme.textSecondary, fontSize = 13.sp)
+                                        Text(tr("2. Salog checks it by hand."), color = ColorTheme.textSecondary, fontSize = 13.sp)
+                                        Text(if (!priceKnown) tr("3. If approved, you pay for the tick. It lasts $days days.") else if (price > 0) tr("3. If approved, you pay $money. The tick lasts $days days.") else tr("3. If approved, you get your tick."), color = ColorTheme.textSecondary, fontSize = 13.sp)
+                                        Text(tr("Paying does not skip the check. If we say no, you pay nothing."), color = ColorTheme.textMuted, fontSize = 12.sp)
                                     }
                                 }
                                 when (status) {
-                                    "PENDING" -> Text("Your request is with Salog. We will tell you when it is checked.", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
+                                    "PENDING" -> Text(tr("Your request is with Salog. We will tell you when it is checked."), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
                                     "APPROVED" -> {
-                                        Text("Approved. You can pay now.", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("Approved. You can pay now."), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
                                         PayButton(busy || waitingPayment || !priceKnown, if (waitingPayment) "Waiting for your payment…" else if (priceKnown) "Pay $money" else "The price is not available yet", ::pay)
                                     }
                                     "EXPIRED" -> {
-                                        Text("Your blue tick ended. Pay again to get it back.", color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("Your blue tick ended. Pay again to get it back."), color = ColorTheme.textPrimary, fontWeight = FontWeight.SemiBold)
                                         PayButton(busy || waitingPayment || !priceKnown, if (waitingPayment) "Waiting for your payment…" else if (priceKnown) "Pay $money" else "The price is not available yet", ::pay)
                                     }
                                     else -> {
                                         if (status == "REJECTED") {
                                             val why = info?.optString("reason").orEmpty()
-                                            Text("Your last request was not approved." + if (why.isNotBlank()) " Reason: $why" else "", color = ColorTheme.error, fontSize = 13.sp)
+                                            Text(tr("Your last request was not approved.") + if (why.isNotBlank()) tr(" Reason: $why") else "", color = ColorTheme.error, fontSize = 13.sp)
                                         }
                                         OutlinedTextField(
                                             value = details, onValueChange = { details = it.take(700) }, enabled = !busy,
-                                            label = { Text("About you or your business") },
-                                            supportingText = { Text("What you do or sell, and a link to your page or website. ${details.length}/700") },
+                                            label = { Text(tr("About you or your business")) },
+                                            supportingText = { Text(tr("What you do or sell, and a link to your page or website. ${details.length}/700")) },
                                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp)
                                         )
@@ -169,15 +170,15 @@ fun VerificationDialog(repository: SalogRepository, kind: String, subjectId: Str
                                                 scope.launch {
                                                     val r = repository.verificationApply(kind, subjectId, details.trim())
                                                     busy = false
-                                                    if (r.isSuccess) { Toast.makeText(context, "Request sent to Salog.", Toast.LENGTH_SHORT).show(); reload++ }
-                                                    else Toast.makeText(context, friendlyError(r.exceptionOrNull(), "Could not send. Try again."), Toast.LENGTH_LONG).show()
+                                                    if (r.isSuccess) { Toast.makeText(context, tr("Request sent to Salog."), Toast.LENGTH_SHORT).show(); reload++ }
+                                                    else Toast.makeText(context, com.example.util.tr(friendlyError(r.exceptionOrNull(), "Could not send. Try again.")), Toast.LENGTH_LONG).show()
                                                 }
                                             },
                                             modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
                                         ) {
                                             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ColorTheme.onPrimary)
-                                            else Text("Send request", fontWeight = FontWeight.Bold)
+                                            else Text(tr("Send request"), fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -196,5 +197,5 @@ private fun PayButton(busy: Boolean, label: String, onClick: () -> Unit) {
         enabled = !busy, onClick = onClick,
         modifier = Modifier.fillMaxWidth().textHeight(50.dp), shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ColorTheme.primary, contentColor = ColorTheme.onPrimary)
-    ) { Text(label, fontWeight = FontWeight.Bold) }
+    ) { Text(tr(label), fontWeight = FontWeight.Bold) }
 }

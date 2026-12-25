@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,60 +47,50 @@ fun SalogTopBar(
     onLiveClick: (() -> Unit)? = null,
     onOrdersClick: (() -> Unit)? = null
 ) {
+    // A clean white bar with a hairline under it, as the big social apps and the Store's own pages (25 Dec 2026: the
+    // owner wants the social screens in one colour, not under a purple band): the mark - Salog's "S" in its purple
+    // square, the only colour here - then the name and the two icons in near-black (near-white at night).
+    Column(modifier = Modifier.fillMaxWidth()) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .border(
-                width = 1.dp,
-                color = ColorTheme.border
-            )
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Brand Logo & Name
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ColorTheme.textPrimary),
+                        .background(ColorTheme.brand),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "S",
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 17.sp
-                    )
+                    Text(text = "S", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                 }
-
-                Column {
-                    Text(
-                        text = title,
-                        color = ColorTheme.textPrimary,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.4).sp
-                    )
-                }
+                Text(
+                    text = title,
+                    color = ColorTheme.textPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 21.sp,
+                    maxLines = 1
+                )
             }
 
-            // Top Action Icons: Search and Alerts/Notifications only (48dp touch targets)
+            // Search and notifications (48dp each, for the thumb)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 1. Search Icon
                 if (onSearchClick != null) {
                     IconButton(
                         onClick = onSearchClick,
@@ -109,14 +100,12 @@ fun SalogTopBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
+                            contentDescription = tr("Search"),
                             tint = ColorTheme.textPrimary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     }
                 }
-
-                // 2. Alerts / Notifications Icon with Real Badge
                 if (onNotificationsClick != null) {
                     IconButton(
                         onClick = onNotificationsClick,
@@ -125,29 +114,31 @@ fun SalogTopBar(
                             .testTag("topbar_notifications_button")
                     ) {
                         Box(
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(30.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Alerts and Notifications",
+                                contentDescription = tr("Alerts and Notifications"),
                                 tint = ColorTheme.textPrimary,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(25.dp)
                             )
                             if (unreadNotifsCount > 0) {
+                                // red, ringed in the bar's colour so it stands clear of the bell
                                 Surface(
                                     shape = CircleShape,
-                                    color = ColorTheme.error,
+                                    color = Color(0xFFEF4444),
+                                    border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .offset(x = 4.dp, y = (-2).dp)
+                                        .offset(x = 5.dp, y = (-3).dp)
                                 ) {
                                     Text(
                                         text = if (unreadNotifsCount > 9) "9+" else "$unreadNotifsCount",
                                         color = Color.White,
-                                        fontSize = 9.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
                             }
@@ -156,6 +147,8 @@ fun SalogTopBar(
                 }
             }
         }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -183,7 +176,7 @@ fun OrderStatusBadge(status: String) {
         color = bg
     ) {
         Text(
-            text = label,
+            text = tr(label),
             color = fg,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
@@ -215,7 +208,7 @@ fun PageAttributionTag(pageName: String, pageAvatar: String = "") {
             Icon(Icons.Default.Storefront, contentDescription = null, tint = ColorTheme.textMuted, modifier = Modifier.size(12.dp))
         }
         Text(
-            "via ${pageName.ifBlank { "Page" }}",
+            tr("via ${pageName.ifBlank { "Page" }}"),
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium,
             color = ColorTheme.textMuted
@@ -238,7 +231,7 @@ fun EscrowStatusBadge(escrowStatus: String) {
         color = bg
     ) {
         Text(
-            text = label,
+            text = tr(label),
             color = fg,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -325,7 +318,7 @@ fun FullscreenImageViewer(
                     .data(highResUrl)
                     .crossfade(true)
                     .build(),
-                contentDescription = "Fullscreen high resolution photo",
+                contentDescription = tr("Fullscreen high resolution photo"),
                 contentScale = ContentScale.Fit,
                 onSuccess = { isLoading = false },
                 onError = { isLoading = false },
@@ -364,7 +357,7 @@ fun FullscreenImageViewer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close Fullscreen",
+                            contentDescription = tr("Close Fullscreen"),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
@@ -388,7 +381,7 @@ fun FullscreenImageViewer(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "HD Original",
+                            text = tr("HD Original"),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold

@@ -60,6 +60,9 @@ fun AuthWrapper(
 
     val uiState by authViewModel.uiState.collectAsState()
     var currentAuthScreen by remember { mutableStateOf(AuthScreen.LOGIN) }
+    // the first pages (OnboardingScreen), once, on a phone that has never had anyone signed in
+    val onboardingContext = androidx.compose.ui.platform.LocalContext.current
+    var showOnboarding by remember { mutableStateOf(!OnboardingStore.seen(onboardingContext)) }
 
     LaunchedEffect(uiState) {
         // After sign-up we show the "verify your email" banner on the login screen.
@@ -68,6 +71,8 @@ fun AuthWrapper(
 
     when (val state = uiState) {
         is AuthUiState.Authenticated -> {
+            // someone signed in has no need of the first pages - not now, nor after signing out
+            LaunchedEffect(Unit) { OnboardingStore.markSeen(onboardingContext) }
             MainApp(
                 repository = repository,
                 isDarkMode = isDarkMode,
@@ -86,7 +91,20 @@ fun AuthWrapper(
             // an account made before phone numbers were asked for at sign-up is asked for one (see PhonePrompt)
             PhonePrompt(repository = repository, uid = state.user?.uid.orEmpty())
         }
-        else -> {
+        else -> if (showOnboarding) {
+            OnboardingScreen(
+                onGetStarted = {
+                    OnboardingStore.markSeen(onboardingContext)
+                    showOnboarding = false
+                    currentAuthScreen = AuthScreen.SIGN_UP
+                },
+                onHaveAccount = {
+                    OnboardingStore.markSeen(onboardingContext)
+                    showOnboarding = false
+                    currentAuthScreen = AuthScreen.LOGIN
+                }
+            )
+        } else {
             AnimatedContent(
                 targetState = currentAuthScreen,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },

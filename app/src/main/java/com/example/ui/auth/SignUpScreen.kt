@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import com.example.util.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,9 +77,9 @@ fun SignUpScreen(
     LaunchedEffect(uiState) {
         val state = uiState
         if (state is AuthUiState.Error) {
-            android.widget.Toast.makeText(context, state.message, android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, com.example.util.tr(state.message), android.widget.Toast.LENGTH_LONG).show()
             snackbarHostState.showSnackbar(
-                message = state.message,
+                message = com.example.util.tr(state.message),
                 duration = SnackbarDuration.Long
             )
         }
@@ -111,7 +112,7 @@ fun SignUpScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.PersonAdd,
-                    contentDescription = "Sign Up",
+                    contentDescription = tr("Sign Up"),
                     tint = Color.White,
                     modifier = Modifier.size(32.dp)
                 )
@@ -121,7 +122,7 @@ fun SignUpScreen(
 
             // Header and Subtitle
             Text(
-                text = "Create New Account",
+                text = tr("Create New Account"),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = ColorTheme.textPrimary,
@@ -131,7 +132,7 @@ fun SignUpScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Join the Salog community today",
+                text = tr("Join the Salog community today"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = ColorTheme.textSecondary,
                 textAlign = TextAlign.Center
@@ -168,7 +169,7 @@ fun SignUpScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = errorMessage ?: "",
+                                text = tr(errorMessage ?: ""),
                                 color = SalogRed,
                                 fontSize = 12.5.sp,
                                 lineHeight = 17.sp,
@@ -183,7 +184,7 @@ fun SignUpScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Dismiss",
+                                    contentDescription = tr("Dismiss"),
                                     tint = SalogRed,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -214,8 +215,8 @@ fun SignUpScreen(
                             fullName = it.take(80)   // a name: the server keeps 80 letters of it, and the rules refuse a profile with more than 100
                             localValidationError = null
                         },
-                        label = { Text("Full Name") },
-                        placeholder = { Text("e.g. John Member") },
+                        label = { Text(tr("Full Name")) },
+                        placeholder = { Text(tr("e.g. John Member")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
@@ -250,8 +251,8 @@ fun SignUpScreen(
                             username = it.removePrefix("@")
                             localValidationError = null
                         },
-                        label = { Text("Username") },
-                        placeholder = { Text("alex_vance") },
+                        label = { Text(tr("Username")) },
+                        placeholder = { Text(tr("alex_vance")) },
                         prefix = {
                             Text(
                                 text = "@",
@@ -293,8 +294,8 @@ fun SignUpScreen(
                             email = it
                             localValidationError = null
                         },
-                        label = { Text("Email Address") },
-                        placeholder = { Text("alex.vance@example.com") },
+                        label = { Text(tr("Email Address")) },
+                        placeholder = { Text(tr("alex.vance@example.com")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Email,
@@ -333,7 +334,8 @@ fun SignUpScreen(
                     com.salog.store.ui.CountryField(
                         region = country,
                         onRegion = { country = it; phoneCountry = it; localValidationError = null },
-                        lang = "en",
+                        lang = com.salog.store.T.lang,
+                        words = com.example.util.salogPhoneWords(),
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors,
                         modifier = Modifier.testTag("country_input")
@@ -343,10 +345,11 @@ fun SignUpScreen(
                         onRegion = { phoneCountry = it; localValidationError = null },
                         number = phone,
                         onNumber = { phone = it; localValidationError = null },
-                        lang = "en",
+                        lang = com.salog.store.T.lang,
+                        words = com.example.util.salogPhoneWords(),
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors,
-                        supporting = { Text("Only you and Salog can see it.", color = ColorTheme.textMuted) },
+                        supporting = { Text(tr("Only you and Salog can see it."), color = ColorTheme.textMuted) },
                         modifier = Modifier.testTag("phone_input")
                     )
 
@@ -357,8 +360,8 @@ fun SignUpScreen(
                             password = it
                             localValidationError = null
                         },
-                        label = { Text("Password") },
-                        placeholder = { Text("At least 8 characters") },
+                        label = { Text(tr("Password")) },
+                        placeholder = { Text(tr("At least 8 characters")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
@@ -370,7 +373,7 @@ fun SignUpScreen(
                             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                 Icon(
                                     imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
+                                    contentDescription = if (isPasswordVisible) tr("Hide password") else tr("Show password"),
                                     tint = ColorTheme.textSecondary
                                 )
                             }
@@ -403,8 +406,8 @@ fun SignUpScreen(
                             confirmPassword = it
                             localValidationError = null
                         },
-                        label = { Text("Confirm Password") },
-                        placeholder = { Text("Re-enter your password") },
+                        label = { Text(tr("Confirm Password")) },
+                        placeholder = { Text(tr("Re-enter your password")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.LockReset,
@@ -416,7 +419,7 @@ fun SignUpScreen(
                             IconButton(onClick = { isConfirmPasswordVisible = !isConfirmPasswordVisible }) {
                                 Icon(
                                     imageVector = if (isConfirmPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (isConfirmPasswordVisible) "Hide password" else "Show password",
+                                    contentDescription = if (isConfirmPasswordVisible) tr("Hide password") else tr("Show password"),
                                     tint = ColorTheme.textSecondary
                                 )
                             }
@@ -460,7 +463,7 @@ fun SignUpScreen(
 
                     // Sign Up Action Button
                     GlowingButton(
-                        text = if (isLoading) "Creating Account..." else "Sign Up",
+                        text = if (isLoading) tr("Creating Account...") else tr("Sign Up"),
                         onClick = {
                             focusManager.clearFocus()
                             submitSignUp(
@@ -497,11 +500,16 @@ fun SignUpScreen(
                     val linkLook = TextLinkStyles(SpanStyle(color = ColorTheme.primary, fontWeight = FontWeight.SemiBold))
                     Text(
                         text = buildAnnotatedString {
-                            append("By signing up you agree to the Salog ")
-                            withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append("Terms of Service") }
-                            append(" and ")
-                            withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append("Privacy Policy") }
-                            append(".")
+                            // one sentence in the app's language, the two links ({1}, {2}) where that language puts them
+                            val sentence = tr("By signing up you agree to the Salog {1} and {2}.")
+                            var at = 0
+                            for (hole in Regex("\\{([12])\\}").findAll(sentence)) {
+                                append(sentence.substring(at, hole.range.first))
+                                if (hole.groupValues[1] == "1") withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append(tr("Terms of Service")) }
+                                else withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append(tr("Privacy Policy")) }
+                                at = hole.range.last + 1
+                            }
+                            append(sentence.substring(at))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = ColorTheme.textSecondary,
@@ -527,12 +535,12 @@ fun SignUpScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Already have an account? ",
+                    text = tr("Already have an account? "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = ColorTheme.textSecondary
                 )
                 Text(
-                    text = "Log In",
+                    text = tr("Log In"),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = ColorTheme.primary,
@@ -585,7 +593,7 @@ private fun submitSignUp(
     // checked by its own country's rules (Google's libphonenumber), and sent in the world's form (+ and the code)
     val fullPhone = com.salog.store.Phones.full(phone, phoneCountry)
     if (fullPhone.isEmpty()) {
-        onError("That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, "en")}. Check the number, or choose its country.")
+        onError("That is not a mobile number in ${com.salog.store.Phones.name(phoneCountry, com.salog.store.T.lang)}. Check the number, or choose its country.")
         return
     }
     if (password.length < 8) {

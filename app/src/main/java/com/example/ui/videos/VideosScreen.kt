@@ -1,5 +1,7 @@
 package com.example.ui.videos
 
+import com.example.util.tr
+import com.example.util.trIn
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -67,7 +69,7 @@ private val videoTextShadow = TextStyle(shadow = Shadow(color = Color.Black.copy
 /** "1.2K", "3.4M" - the short form every major video app shows a view count in, instead of the raw number. */
 private fun formatViewCount(n: Int): String {
     val v = n.coerceAtLeast(0)
-    fun trim(x: Double): String { val s = "%.1f".format(x); return if (s.endsWith(".0")) s.dropLast(2) else s }
+    fun trim(x: Double): String { val s = "%.1f".format(java.util.Locale.US, x); return if (s.endsWith(".0")) s.dropLast(2) else s }
     return when {
         v < 1000 -> v.toString()
         v < 1_000_000 -> trim(v / 1000.0) + "K"
@@ -380,12 +382,12 @@ fun VideosScreen(
     ) {
         if (shortVideos.isEmpty()) {
             Text(
-                text = when {
+                text = tr(when {
                     !loadedOnce -> "Loading videos…"
                     selectedTab == "Following" && followedIds.isEmpty() -> "Follow people to see their videos here"
                     selectedTab == "Following" -> "No videos from people you follow yet"
                     else -> "No videos yet"
-                },
+                }),
                 color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -427,7 +429,7 @@ fun VideosScreen(
                 onNotInterested = {
                     hiddenIds = hiddenIds + item.post.id
                     repository.recordEngagementSignal(postId = item.post.id, category = item.post.category, signalType = "NOT_INTERESTED", score = -10.0)
-                    coroutineScope.launch { snackbarHostState.showSnackbar("We will show you fewer videos like this") }
+                    coroutineScope.launch { snackbarHostState.showSnackbar(tr("We will show you fewer videos like this")) }
                 },
                 onReport = {
                     coroutineScope.launch {
@@ -435,8 +437,8 @@ fun VideosScreen(
                         if (ok) {
                             hiddenIds = hiddenIds + item.post.id
                             repository.recordEngagementSignal(postId = item.post.id, category = item.post.category, signalType = "REPORT", score = -20.0)
-                            snackbarHostState.showSnackbar("Thank you. The video was reported for review.")
-                        } else snackbarHostState.showSnackbar("Could not send the report. Please try again.")
+                            snackbarHostState.showSnackbar(tr("Thank you. The video was reported for review."))
+                        } else snackbarHostState.showSnackbar(tr("Could not send the report. Please try again."))
                     }
                 },
                 onBlock = { confirmAction = "block" to item.post },
@@ -444,7 +446,7 @@ fun VideosScreen(
                 onFollowClick = {
                     coroutineScope.launch {
                         val ok = repository.toggleFollowUser(item.post.authorId, true)
-                        snackbarHostState.showSnackbar(if (ok) "You are now following @${item.post.authorUsername}" else "Could not follow, try again")
+                        snackbarHostState.showSnackbar(com.example.util.tr(if (ok) "You are now following @${item.post.authorUsername}" else "Could not follow, try again"))
                     }
                 },
                 onWatched = { ms, dur ->
@@ -463,7 +465,7 @@ fun VideosScreen(
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Throwable) {
                                 groupLikeState = groupLikeState + (item.post.id to (item.post.isLiked to item.post.likesCount))
-                                snackbarHostState.showSnackbar("Could not like, try again")
+                                snackbarHostState.showSnackbar(tr("Could not like, try again"))
                             }
                         }
                     } else coroutineScope.launch {
@@ -478,9 +480,9 @@ fun VideosScreen(
                         // A group's video is for the group: there is no page for it outside the app. The caption is copied, and it says so.
                         try {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Video", item.post.content.ifBlank { "Video on Salog" }))
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Video", item.post.content.ifBlank { tr("Video on Salog") }))
                         } catch (_: Throwable) {}
-                        coroutineScope.launch { snackbarHostState.showSnackbar("Caption copied") }
+                        coroutineScope.launch { snackbarHostState.showSnackbar(tr("Caption copied")) }
                     } else {
                         // The video's own link (GET /v/<id> on the server): it plays in a browser and opens here in the app.
                         // (Until 28 November 2026 this copied the caption only - there was nothing to send anyone.)
@@ -488,10 +490,10 @@ fun VideosScreen(
                         val text = (item.post.content.trim().take(200).takeIf { it.isNotEmpty() }?.let { "$it\n\n" } ?: "") + link
                         try {
                             context.startActivity(android.content.Intent.createChooser(
-                                android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, "Share video"))
+                                android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, text) }, tr("Share video")))
                             repository.recordEngagementSignal(postId = item.post.id, category = item.post.category, signalType = "SHARE", score = 6.0)
                         } catch (_: Throwable) {
-                            coroutineScope.launch { snackbarHostState.showSnackbar("Could not open sharing on this phone") }
+                            coroutineScope.launch { snackbarHostState.showSnackbar(tr("Could not open sharing on this phone")) }
                         }
                     }
                 }
@@ -519,7 +521,7 @@ fun VideosScreen(
                     modifier = Modifier.clickable { selectedTab = "Following" }
                 ) {
                     Text(
-                        text = "Following",
+                        text = trIn("feed", "Following"),
                     style = videoTextShadow,
                         color = if (selectedTab == "Following") Color.White else Color.White.copy(alpha = 0.6f),
                         fontSize = 16.sp,
@@ -541,7 +543,7 @@ fun VideosScreen(
                     modifier = Modifier.clickable { selectedTab = "For You" }
                 ) {
                     Text(
-                        text = "For You",
+                        text = tr("For You"),
                     style = videoTextShadow,
                         color = if (selectedTab == "For You") Color.White else Color.White.copy(alpha = 0.6f),
                         fontSize = 16.sp,
@@ -569,7 +571,7 @@ fun VideosScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Videocam,
-                    contentDescription = "Create Video",
+                    contentDescription = tr("Create Video"),
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
@@ -588,27 +590,27 @@ fun VideosScreen(
     confirmAction?.let { (kind, post) ->
         AlertDialog(
             onDismissRequest = { confirmAction = null },
-            title = { Text(if (kind == "delete") "Delete this video?" else "Block @${post.authorUsername}?") },
-            text = { Text(if (kind == "delete") "It will be removed for everyone. This cannot be undone." else "You will no longer see videos from this person.") },
+            title = { Text(if (kind == "delete") tr("Delete this video?") else tr("Block @${post.authorUsername}?")) },
+            text = { Text(if (kind == "delete") tr("It will be removed for everyone. This cannot be undone.") else tr("You will no longer see videos from this person.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmAction = null
                     coroutineScope.launch {
                         if (kind == "delete") {
                             val ok = try { repository.deletePost(post.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { false }
-                            if (ok) { hiddenIds = hiddenIds + post.id; snackbarHostState.showSnackbar("Video deleted") }
-                            else snackbarHostState.showSnackbar("Could not delete the video. Try again.")
+                            if (ok) { hiddenIds = hiddenIds + post.id; snackbarHostState.showSnackbar(tr("Video deleted")) }
+                            else snackbarHostState.showSnackbar(tr("Could not delete the video. Try again."))
                         } else {
                             try {
                                 com.example.data.groups.BlockList.block(com.example.util.OwnershipUtils.resolveCurrentUid(currentUser), post.authorId)
-                                snackbarHostState.showSnackbar("Blocked. Their videos are hidden.")
+                                snackbarHostState.showSnackbar(tr("Blocked. Their videos are hidden."))
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Throwable) { snackbarHostState.showSnackbar("Could not block. Check your connection.") }
+                            catch (_: Throwable) { snackbarHostState.showSnackbar(tr("Could not block. Check your connection.")) }
                         }
                     }
-                }) { Text(if (kind == "delete") "Delete" else "Block", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+                }) { Text(if (kind == "delete") tr("Delete") else tr("Block"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { confirmAction = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmAction = null }) { Text(tr("Cancel")) } }
         )
     }
 
@@ -779,7 +781,7 @@ fun SingleShortVideoPlayer(
             }
             androidx.compose.foundation.Image(
                 bitmap = poster.asImageBitmap(),
-                contentDescription = "Short video",
+                contentDescription = tr("Short video"),
                 contentScale = if (fillScreen) ContentScale.Crop else ContentScale.Fit,   // same fit as the player, so nothing jumps when playback starts
                 modifier = Modifier.fillMaxSize()
             )
@@ -798,8 +800,8 @@ fun SingleShortVideoPlayer(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val noNet = remember(failed, retryTick) { !isOnlineNow(context) }
-                Text(if (noNet) "No internet connection" else "Can't play this video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(if (noNet) "Check your network, then tap to try again" else "Tap to try again, or swipe up", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text(if (noNet) tr("No internet connection") else tr("Can't play this video"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(if (noNet) tr("Check your network, then tap to try again") else tr("Tap to try again, or swipe up"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
             }
         }
         // No spinning wheel while a video starts: the first picture of the video stays on screen instead (like TikTok / Reels).
@@ -817,7 +819,7 @@ fun SingleShortVideoPlayer(
             ) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play",
+                    contentDescription = tr("Play"),
                     tint = Color.White,
                     modifier = Modifier
                         .size(42.dp)
@@ -887,7 +889,7 @@ fun SingleShortVideoPlayer(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "Follow",
+                                contentDescription = tr("Follow"),
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -913,7 +915,7 @@ fun SingleShortVideoPlayer(
                 ) {
                     Icon(
                         imageVector = if (item.post.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Like",
+                        contentDescription = tr("Like"),
                         tint = if (item.post.isLiked) SalogPink else Color.White,
                         modifier = Modifier.size(28.dp)
                     )
@@ -942,7 +944,7 @@ fun SingleShortVideoPlayer(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ChatBubbleOutline,
-                        contentDescription = "Comments",
+                        contentDescription = tr("Comments"),
                         tint = Color.White,
                         modifier = Modifier.size(26.dp)
                     )
@@ -971,14 +973,14 @@ fun SingleShortVideoPlayer(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Share",
+                        contentDescription = tr("Share"),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Share",
+                    text = tr("Share"),
                     style = videoTextShadow,
                     color = Color.White,
                     fontSize = 12.sp,
@@ -992,27 +994,27 @@ fun SingleShortVideoPlayer(
                     Box(
                         modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable { moreOpen = true },
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                    ) { Icon(Icons.Default.MoreVert, contentDescription = tr("More"), tint = Color.White, modifier = Modifier.size(24.dp)) }
                     DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                         if (isOwner) {
                             DropdownMenuItem(
-                                text = { Text("Delete video", color = MaterialTheme.colorScheme.error) },
+                                text = { Text(tr("Delete video"), color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = { moreOpen = false; onDelete() }
                             )
                         } else {
                             DropdownMenuItem(
-                                text = { Text("Not interested") },
+                                text = { Text(tr("Not interested")) },
                                 leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null) },
                                 onClick = { moreOpen = false; onNotInterested() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Report") },
+                                text = { Text(tr("Report")) },
                                 leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null) },
                                 onClick = { moreOpen = false; onReport() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Block this person") },
+                                text = { Text(tr("Block this person")) },
                                 leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
                                 onClick = { moreOpen = false; onBlock() }
                             )
@@ -1028,7 +1030,7 @@ fun SingleShortVideoPlayer(
             ) {
                 Icon(
                     imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = if (isMuted) "Turn sound on" else "Turn sound off",
+                    contentDescription = if (isMuted) tr("Turn sound on") else tr("Turn sound off"),
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
                 )
@@ -1093,7 +1095,7 @@ fun SingleShortVideoPlayer(
                     Box(
                         modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).padding(horizontal = 14.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text("Buy", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text(tr("Buy"), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 }
             }
 
@@ -1112,7 +1114,7 @@ fun SingleShortVideoPlayer(
                 )
                 if (com.example.ui.components.rememberAuthorVerified(item.post.authorId, item.post.isPagePost)) Icon(
                     imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Verified",
+                    contentDescription = tr("Verified"),
                     tint = SalogCyan,
                     modifier = Modifier.size(15.dp)
                 )
@@ -1129,7 +1131,7 @@ fun SingleShortVideoPlayer(
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = "${formatViewCount(item.post.viewsCount)} views",
+                        text = tr("${formatViewCount(item.post.viewsCount)} views"),
                         style = videoTextShadow,
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 12.5.sp
@@ -1175,7 +1177,7 @@ fun SingleShortVideoPlayer(
             ) {
                 Icon(
                     imageVector = Icons.Default.MusicNote,
-                    contentDescription = "Sound",
+                    contentDescription = tr("Sound"),
                     tint = Color.White.copy(alpha = 0.9f),
                     modifier = Modifier.size(14.dp)
                 )
@@ -1185,7 +1187,7 @@ fun SingleShortVideoPlayer(
                         .basicMarquee(iterations = Int.MAX_VALUE)
                 ) {
                     Text(
-                        text = item.musicTitle,
+                        text = tr(item.musicTitle),
                     style = videoTextShadow,
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = 12.5.sp,

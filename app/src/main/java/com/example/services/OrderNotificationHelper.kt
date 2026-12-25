@@ -43,10 +43,10 @@ object OrderNotificationHelper {
 
             val channel = NotificationChannel(
                 CHANNEL_ID_ORDERS,
-                CHANNEL_NAME_ORDERS,
+                com.example.util.tr(CHANNEL_NAME_ORDERS),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = CHANNEL_DESC_ORDERS
+                description = com.example.util.tr(CHANNEL_DESC_ORDERS)
                 enableLights(true)
                 lightColor = Color.parseColor("#7C3AED") // Salog Purple
                 enableVibration(true)
@@ -89,14 +89,15 @@ object OrderNotificationHelper {
             }
         }
 
-        val title = customTitle ?: formatNotificationTitle(newStatus, orderNumber)
-        val body = customMessage ?: formatNotificationBody(
+        // the server's words come in English: on the phone, in the app's language where they are known (25 Dec 2026)
+        val title = com.example.util.ServerWords.title(customTitle ?: formatNotificationTitle(newStatus, orderNumber))
+        val body = com.example.util.ServerWords.text(customTitle.orEmpty(), customMessage ?: formatNotificationBody(
             newStatus = newStatus,
             productTitle = productTitle,
             escrowStatus = escrowStatus,
             trackingNumber = trackingNumber,
             carrier = carrier
-        )
+        ))
 
         // Create PendingIntent to launch MainActivity and open the specific order in OrderCenter
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -130,7 +131,7 @@ object OrderNotificationHelper {
             .setContentIntent(contentPendingIntent)
             .addAction(
                 0,
-                "View in Order Center",
+                com.example.util.tr("View in Order Center"),
                 contentPendingIntent
             )
 
@@ -171,16 +172,14 @@ object OrderNotificationHelper {
                 "Payment secured in Salog Buyer Protection for '$productTitle'. Waiting for seller confirmation."
             OrderStatus.ACCEPTED ->
                 "The seller has accepted '$productTitle' and is preparing your package."
-            OrderStatus.SHIPPED -> {
-                val trackingInfo = if (!trackingNumber.isNullOrBlank()) " via ${carrier ?: "Logistics"} ($trackingNumber)" else ""
-                "Your package for '$productTitle' is on the way$trackingInfo!"
-            }
+            OrderStatus.SHIPPED ->
+                if (!trackingNumber.isNullOrBlank()) "Your package for '$productTitle' is on the way via ${carrier?.takeIf { it.isNotBlank() } ?: "GIG Logistics"} ($trackingNumber)!"
+                else "Your package for '$productTitle' is on the way!"
             OrderStatus.COMPLETED ->
                 "Delivery confirmed for '$productTitle'. Salog Buyer Protection funds have been successfully released."
-            OrderStatus.CANCELLED -> {
-                val escrowInfo = if (escrowStatus == EscrowStatus.REFUNDED) " Your money has been refunded." else ""
-                "Order for '$productTitle' was cancelled.$escrowInfo"
-            }
+            OrderStatus.CANCELLED ->
+                if (escrowStatus == EscrowStatus.REFUNDED) "Order for '$productTitle' was cancelled. Your money has been refunded."
+                else "Order for '$productTitle' was cancelled."
             OrderStatus.DISPUTED ->
                 "A dispute was opened for '$productTitle'. Your payment stays protected while Salog reviews it."
             else -> "Your order for '$productTitle' is now $newStatus."
