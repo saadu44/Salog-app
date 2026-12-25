@@ -163,6 +163,34 @@ class SalogRepository(context: Context) {
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(friendlyNetworkError(e)) }
         }
 
+    /**
+     * A call to the server made before anyone is signed in (25 Dec 2026: signing in with WhatsApp, which has no session
+     * yet - like serverSignUp above). The answer as JSON, or the server's own message as the failure.
+     */
+    suspend fun callPublicBackend(path: String, method: String = "POST", bodyJson: JSONObject? = null): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            try {
+                val conn = (URL("$backendBaseUrl$path").openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("X-Lang", com.salog.store.T.lang)
+                    connectTimeout = 20000; readTimeout = 45000
+                    if (bodyJson != null && method == "POST") doOutput = true
+                }
+                try {
+                    if (bodyJson != null && method == "POST") conn.outputStream.use { os -> os.write(bodyJson.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        backendAwake = true
+                        Result.success(runCatching { JSONObject(conn.inputStream.bufferedReader().use(BufferedReader::readText)) }.getOrDefault(JSONObject()))
+                    } else {
+                        val errJson = conn.errorStream?.bufferedReader()?.use(BufferedReader::readText)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        Result.failure(IllegalStateException(errJson?.optString("error")?.takeIf { it.isNotBlank() } ?: "Something went wrong (error $code). Please try again."))
+                    }
+                } finally { conn.disconnect() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(friendlyNetworkError(e)) }
+        }
+
     /** Shared by warmUpBackend() and refreshPaystackPublicKeyQuick(): reads paystackPublicKey out of an
      *  already-successful /api/config response body and, if it looks real, applies it and caches it for
      *  the next cold start. */

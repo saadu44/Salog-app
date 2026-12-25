@@ -69,11 +69,13 @@ function buildSignup(seed, opts) {
     getAuth: () => auth,
     rateLimit: () => pass, dynLimit: (n) => n, userKey: () => 'k', auth: pass,
     countries: require('../../countries'),
+    phoneCheck: require('../../phoneCheck'),   // a new number is not proven yet (25 December 2026)
   };
   if (o.crypto) globals.crypto = o.crypto;
   const mod = loadFreshModule(blocks, globals, ['newAccountUid', 'signupAccountExists']);
   const pending = () => [...db._store.entries()].filter(([k]) => k.startsWith('pending_profiles/'));
-  return { db, asked, made, lookedUp, events, pending, phoneRoute: mod.routeFor('/api/account/phone'), signup: mod.routeFor('/api/auth/signup'), newAccountUid: mod.newAccountUid, signupAccountExists: mod.signupAccountExists };
+  return { db, asked, made, lookedUp, events, pending, phoneRoute: mod.routeFor('/api/account/phone', 'POST'),   // (the same address also answers GET since 25 December 2026)
+     signup: mod.routeFor('/api/auth/signup'), newAccountUid: mod.newAccountUid, signupAccountExists: mod.signupAccountExists };
 }
 
 const good = (extra) => Object.assign({ fullName: 'Amina Yusuf', username: 'Amina_Y', email: 'Amina@Example.com', password: 'longenough1', phone: '0803 123 4567' }, extra || {});
@@ -234,6 +236,19 @@ describe('POST /api/auth/signup - when the account itself cannot be made', () =>
     const ok = await call('+2348051234567');
     assert.deepStrictEqual([ok._status, ok._body.phone], [200, '08051234567']);
     assert.deepStrictEqual([m.db._store.get('users/u1/private/profile').phone, m.db._store.get('users/u1/private/profile').bankName], ['08051234567', 'GTB'], 'the rest kept');
+  });
+
+  it('SU-PH3: a new number is not proven yet - the proof of the one before goes, and so does its place among the proven numbers (25 December 2026)', async () => {
+    const m = buildSignup({ 'users/u1/private/profile': { phone: '08031234567', phoneVerified: true, phoneVerifiedAt: 5 },
+      'phone_owners/+2348031234567': { uid: 'u1' }, 'phone_owners/+2348051234567': { uid: 'u2' } });
+    const call = async (phone) => { const res = makeRes(); const req = makeReq(undefined, { phone }); req.uid = 'u1'; await m.phoneRoute(req, res); return res; };
+    assert.strictEqual((await call('0803 123 4567'))._status, 200);
+    assert.strictEqual(m.db._store.get('users/u1/private/profile').phoneVerified, true, 'the same number written another way: still proven');
+    assert.strictEqual((await call('+2348051234567'))._status, 200);
+    const p = m.db._store.get('users/u1/private/profile');
+    assert.deepStrictEqual([p.phone, p.phoneVerified], ['08051234567', false]);
+    assert.strictEqual(m.db._store.get('phone_owners/+2348031234567'), undefined, 'the old number is no longer this account\'s');
+    assert.deepStrictEqual(m.db._store.get('phone_owners/+2348051234567'), { uid: 'u2' }, 'the new one stays whoever proved it, until this account proves it');
   });
 
   for (const [code, status] of [['auth/invalid-password', 400], ['auth/invalid-email', 400], ['auth/uid-already-exists', 500]]) {

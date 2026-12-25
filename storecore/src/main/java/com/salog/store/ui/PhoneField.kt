@@ -1,6 +1,15 @@
 package com.salog.store.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,27 +100,78 @@ fun CountryField(region: String, onRegion: (String) -> Unit, lang: String, words
 }
 
 /**
+ * The phone's own numbers (its SIM cards'), offered once as one starts to write a number, as the big apps do: Google's
+ * Phone Number Hint (25 Dec 2026) - a list from Google Play services, with no permission asked; nothing at all where
+ * there is no Google Play, no SIM, or nothing to start it from. The answer is in the world's form ("+2348031234567").
+ */
+@Composable
+private fun rememberSimNumbers(onPicked: (String) -> Unit): () -> Unit {
+    if (LocalActivityResultRegistryOwner.current == null) return remember { {} }
+    val context = LocalContext.current
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) try {
+            val n = com.google.android.gms.auth.api.identity.Identity.getSignInClient(context).getPhoneNumberFromIntent(r.data)
+            if (n.isNotBlank()) onPicked(n)
+        } catch (_: Throwable) { }
+    }
+    return remember(launcher) {
+        {
+            if (!asked) {
+                asked = true
+                try {
+                    com.google.android.gms.auth.api.identity.Identity.getSignInClient(context)
+                        .getPhoneNumberHintIntent(com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest.builder().build())
+                        .addOnSuccessListener { pi -> try { launcher.launch(IntentSenderRequest.Builder(pi).build()) } catch (_: Throwable) { } }
+                } catch (_: Throwable) { }
+            }
+        }
+    }
+}
+
+/**
  * A PHONE NUMBER, as the world's apps ask it: the country's flag and code in front (a tap there chooses another), and
- * the number written as it is written in that country, with an example of one. A number pasted with + and its code
- * moves the code to that country by itself. isError: the number was found not right (the screen says why).
+ * the number written as it is written in that country, with an example of one, grouped as it is typed ("0803 123 4567").
+ * A number pasted with + and its code moves the code to that country by itself; the phone's own numbers are offered
+ * once, as one starts (simNumbers). isError: the number was found not right (the screen says why).
  */
 @Composable
 fun PhoneNumberField(region: String, onRegion: (String) -> Unit, number: String, onNumber: (String) -> Unit, lang: String,
                      words: PhoneWords = PhoneWords(), isError: Boolean = false, modifier: Modifier = Modifier,
                      shape: Shape = OutlinedTextFieldDefaults.shape, colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
-                     supporting: (@Composable () -> Unit)? = null, onOpen: (() -> Unit)? = null) {
+                     supporting: (@Composable () -> Unit)? = null, onOpen: (() -> Unit)? = null, simNumbers: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    // where the cursor is, kept while the number is grouped as it is typed (the text this field itself last gave: "mine";
+    // a number put in from outside has the cursor at its end)
+    var sel by remember { mutableStateOf(TextRange(number.length)) }
+    var mine by remember { mutableStateOf(number) }
+    val selection = if (number == mine) TextRange(sel.start.coerceIn(0, number.length), sel.end.coerceIn(0, number.length)) else TextRange(number.length)
+    val offerSim = rememberSimNumbers { e164 ->
+        val from = Phones.regionOf(e164)
+        if (from.isNotEmpty()) {
+            val (r, national) = Phones.split(e164, from)
+            val shown = Phones.asTyped(r, national)
+            onRegion(r); mine = shown; sel = TextRange(shown.length); onNumber(shown)
+        }
+    }
     OutlinedTextField(
-        value = number,
-        onValueChange = { typed ->
-            val t = typed.filter { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }.take(22)
+        value = TextFieldValue(number, selection),
+        onValueChange = { v ->
+            val t = v.text.filter { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }.take(22)
             // written with its own code ("+44 7400 123456", "0044..."): that country's - its code goes in front, the rest stays here
             val from = if (t.startsWith("+") || t.startsWith("00")) Phones.regionOf(t) else ""
             if (from.isNotEmpty()) {
                 val (r, national) = Phones.split(Phones.full(t, from).ifEmpty { if (t.startsWith("00")) "+" + t.drop(2) else t }, from)
-                onRegion(r); onNumber(national)
-            } else onNumber(t)
+                onRegion(r); mine = national; sel = TextRange(national.length); onNumber(national)
+            } else {
+                // typed at its end: grouped as the country writes it; changed in the middle: left as typed, the cursor kept
+                val atEnd = v.selection.collapsed && v.selection.end >= v.text.length
+                val shown = if (atEnd && !t.startsWith("+") && !t.startsWith("00")) Phones.asTyped(region, t) else t
+                mine = shown
+                sel = if (atEnd) TextRange(shown.length) else TextRange(v.selection.start.coerceIn(0, shown.length), v.selection.end.coerceIn(0, shown.length))
+                onNumber(shown)
+            }
         },
         label = { Text(words.phone) },
         placeholder = { Text(leftToRight(Phones.example(region))) },
@@ -132,7 +192,7 @@ fun PhoneNumberField(region: String, onRegion: (String) -> Unit, number: String,
         colors = colors,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().onFocusChanged { if (it.isFocused && simNumbers && number.isEmpty()) offerSim() },
     )
     if (open) CountryPicker(region, lang, words, onPick = { onRegion(it); open = false }, onClose = { open = false })
 }

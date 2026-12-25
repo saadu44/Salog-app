@@ -109,8 +109,9 @@ describe('the Salog app: reporting a comment, the papers at sign-up, the librari
   it('ADMIN-COMMENT-6: signing up names the Terms of Service and the Privacy Policy, each a link', () => {
     const su = read('app/src/main/java/com/example/ui/auth/SignUpScreen.kt');
     assert.ok(su.includes('const val SALOG_TERMS_URL = "https://salogapp.com/terms.html"'));
-    assert.ok(su.includes('withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append("Terms of Service") }'));
-    assert.ok(su.includes('withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append("Privacy Policy") }'));
+    // (the words in the app's language since 25 December 2026: tr(...) around each)
+    assert.ok(su.includes('withLink(LinkAnnotation.Clickable("terms", linkLook) { openPage(SALOG_TERMS_URL) }) { append(tr("Terms of Service")) }'));
+    assert.ok(su.includes('withLink(LinkAnnotation.Clickable("privacy", linkLook) { openPage(com.example.data.network.BackendConfig.BASE_URL + "/privacy") }) { append(tr("Privacy Policy")) }'));
     assert.ok(!su.includes('By signing up you agree to the Salog Privacy Policy. Tap here to read it.'));
     assert.ok(read('docs/terms.html').includes('Acceptable use'), 'the page it opens says what may not be posted');
   });

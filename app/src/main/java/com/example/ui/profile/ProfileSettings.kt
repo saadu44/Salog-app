@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
@@ -61,14 +62,15 @@ fun ProfileSettingsSheet(
     onHelp: () -> Unit,
     onBlueTick: () -> Unit,
     onBlocked: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onPhone: () -> Unit = {}
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background
     ) {
-        ProfileSettingsList(onHelp = onHelp, onBlueTick = onBlueTick, onBlocked = onBlocked, onSignOut = onSignOut)
+        ProfileSettingsList(onHelp = onHelp, onBlueTick = onBlueTick, onBlocked = onBlocked, onSignOut = onSignOut, onPhone = onPhone)
     }
 }
 
@@ -79,7 +81,9 @@ fun ProfileSettingsList(
     onBlueTick: () -> Unit,
     onBlocked: () -> Unit,
     onSignOut: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Phone number and signing in (25 Dec 2026): the number, confirming it with WhatsApp, the password. */
+    onPhone: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var choosingLook by remember { mutableStateOf(false) }
@@ -99,6 +103,10 @@ fun ProfileSettingsList(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
         )
+        SettingsCard {
+            MenuRow(title = tr("Phone number and sign-in"), subtitle = tr("Your number, WhatsApp sign-in and your password"), icon = Icons.Filled.PhoneAndroid, onClick = onPhone)
+        }
+        Spacer(Modifier.height(12.dp))
         SettingsCard {
             MenuRow(title = tr("Help and support"), subtitle = tr("A question, or a problem with an order"), icon = Icons.Filled.SupportAgent, onClick = onHelp)
             SettingsDivider()

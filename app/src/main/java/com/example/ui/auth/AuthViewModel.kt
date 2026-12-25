@@ -309,125 +309,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     authInstance.signInWithEmailAndPassword(trimmedEmail, password).await()
                 }
 
-                var firebaseUser = authResult.user
-                    ?: throw IllegalStateException("Login succeeded but no user session was returned.")
-
-                // Refresh, then require a verified email.
-                try { withTimeoutOrNull(8000L) { firebaseUser.reload().await() } } catch (_: Exception) {}
-                firebaseUser = authInstance.currentUser ?: firebaseUser
-                if (!firebaseUser.isEmailVerified) {
-                    try { firebaseUser.sendEmailVerification().await() } catch (_: Exception) {}
-                    try { authInstance.signOut() } catch (_: Throwable) {}
-                    _uiState.value = AuthUiState.Error(
-                        "Please verify your email first. We sent a new link to $trimmedEmail. Open it, then log in again."
-                    )
-                    return@launch
-                }
-                // Make the token carry email_verified=true (Firestore rules and the server check it).
-                try { withTimeoutOrNull(8000L) { firebaseUser.getIdToken(true).await() } } catch (_: Exception) {}
-                writePendingProfileIfAny(firebaseUser.uid)
-
-                var profile = fetchProfileFromFirestore(firebaseUser.uid)
-                // A profile that is already there but still has no @username (the one automatic claim
-                // at an earlier first login failed): try again now. Only for a profile that already
-                // existed - the "create it" branch just below makes its own claim attempt.
-                val existingProfile = profile
-                if (existingProfile != null && existingProfile.username.isBlank()) {
-                    val claimed = claimMissingUsername(firebaseUser.uid, trimmedEmail, existingProfile.fullName)
-                    if (claimed.isNotBlank()) profile = existingProfile.copy(username = claimed)
-                }
-                if (profile == null) {
-                    val currentRoomUser = repository.currentUser.firstOrNull()
-                    // firebaseUser.displayName is a Firebase Auth user-record field, settable by
-                    // anyone signed in as that uid via the SDK's own updateProfile() - Firestore rules
-                    // don't touch it at all, so it could carry a reserved/impersonation name into this
-                    // brand-new profile doc otherwise. Fall through to the next option exactly like an
-                    // already-blank value does. Found by an account-takeover audit.
-                    val displayName = firebaseUser.displayName?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
-                        ?: currentRoomUser?.displayName?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
-                        ?: trimmedEmail.substringBefore("@").replace(".", " ")
-                            .replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() }
-                    val username = currentRoomUser?.username?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
-                        ?: trimmedEmail.substringBefore("@").lowercase()
-
-                    profile = UserProfile(
-                        userId = firebaseUser.uid,
-                        fullName = displayName,
-                        username = username,
-                        email = trimmedEmail,
-                        profilePicUrl = currentRoomUser?.avatarUrl.orEmpty(),
-                        createdAt = System.currentTimeMillis()
-                    )
-                    // Verified on another phone (or the first save failed): there is no profile on the server yet. Create it now,
-                    // but ONLY when the server really says it does not exist (a failed read must never overwrite a real profile).
-                    if (profileDocReallyMissing(firebaseUser.uid)) {
-                        val wanted = profile.username.lowercase().replace(Regex("[^a-z0-9_.]"), "").take(20).padEnd(3, '0')
-                        // Reserve the name on the server FIRST: a profile must never be created with a
-                        // username nobody has actually claimed for this uid - firestore.rules now
-                        // enforces this too (see ownsUsername()). auto=true adds digits if someone else
-                        // took it a moment ago, so this practically never fails outright. Security audit
-                        // (2026-11-25): username ownership & duplicate-username fix.
-                        val claim = try {
-                            repository.claimUsername(wanted, auto = true)
-                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-                        val confirmedUsername = claim.getOrNull()
-                        profile = profile.copy(username = confirmedUsername.orEmpty())
-                        try {
-                            val fields = mutableMapOf<String, Any>(
-                                "userId" to firebaseUser.uid, "fullName" to profile.fullName, "displayName" to profile.fullName,
-                                "createdAt" to System.currentTimeMillis()
-                            )
-                            // Only ever write the EXACT username the server just confirmed we own - never
-                            // the raw, unclaimed candidate. A failed claim still creates the profile (so
-                            // the person is not locked out of their own account), just without a username
-                            // yet; claimMissingUsername() tries again the next time the app opens or the
-                            // person logs in, or the person can set one from Edit Profile. (This comment
-                            // used to name ensureUsernameClaimed() as the retry - but that function
-                            // returns at once when the username is blank, so in fact nothing ever retried.)
-                            if (!confirmedUsername.isNullOrBlank()) fields["username"] = confirmedUsername
-                            getFirebaseFirestore()?.collection(USERS_COLLECTION)?.document(firebaseUser.uid)?.set(
-                                fields, SetOptions.merge()
-                            )?.await()
-                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Profile create notice: ${e.message}") }
-                    }
-                }
-
-                try {
-                    val base = repository.currentUser.firstOrNull()?.takeIf { it.id == firebaseUser.uid } ?: User(id = firebaseUser.uid)
-                    val updatedUser = base.copy(
-                        displayName = profile.fullName,
-                        username = profile.username,
-                        email = profile.email.ifBlank { trimmedEmail },
-                        avatarUrl = profile.profilePicUrl.ifBlank { base.avatarUrl },
-                        coverUrl = profile.coverUrl.ifBlank { base.coverUrl },
-                        bio = profile.bio.ifBlank { base.bio }
-                    )
-                    repository.updateCurrentUser(updatedUser)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Room sync notice: ${e.message}")
-                }
-
-                try {
-                    val prefs = getApplication<Application>().getSharedPreferences("salog_auth_prefs", android.content.Context.MODE_PRIVATE)
-                    prefs.edit()
-                        .putString("authenticated_user_id", firebaseUser.uid)
-                        .putString("authenticated_username", profile.username)
-                        .putString("authenticated_email", profile.email)
-                        .putString("authenticated_display_name", profile.fullName)
-                        .putString("authenticated_avatar", profile.profilePicUrl)
-                        .putLong("authenticated_created_at", profile.createdAt)
-                        .putBoolean("user_has_signed_out", false)
-                        .putBoolean("demo_mode_active", false)
-                        .apply()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Prefs login update notice: ${e.message}")
-                }
-
-                _userProfile.value = profile
-                _uiState.value = AuthUiState.Authenticated(
-                    user = firebaseUser,
-                    profile = profile
-                )
+                completeSignIn(authInstance, authResult.user, trimmedEmail)
             } catch (e: Exception) {
                 Log.e(TAG, "Login failed: ${e.message}", e)
                 val errorMessage = formatErrorMessage(e, "Login failed")
@@ -435,6 +317,164 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /**
+     * After any sign-in (the password, or WhatsApp - 25 Dec 2026): the e-mail must be verified, the profile is fetched
+     * (or made, the first time), kept on the phone, and the person is in. [trimmedEmail] is what they typed, or the
+     * account's own address. Was the second half of login() itself.
+     */
+    private suspend fun completeSignIn(authInstance: FirebaseAuth, signedIn: FirebaseUser?, trimmedEmail: String) {
+        var firebaseUser = signedIn
+            ?: throw IllegalStateException("Login succeeded but no user session was returned.")
+
+        // Refresh, then require a verified email.
+        try { withTimeoutOrNull(8000L) { firebaseUser.reload().await() } } catch (_: Exception) {}
+        firebaseUser = authInstance.currentUser ?: firebaseUser
+        if (!firebaseUser.isEmailVerified) {
+            try { firebaseUser.sendEmailVerification().await() } catch (_: Exception) {}
+            try { authInstance.signOut() } catch (_: Throwable) {}
+            _uiState.value = AuthUiState.Error(
+                "Please verify your email first. We sent a new link to $trimmedEmail. Open it, then log in again."
+            )
+            return
+        }
+        // Make the token carry email_verified=true (Firestore rules and the server check it).
+        try { withTimeoutOrNull(8000L) { firebaseUser.getIdToken(true).await() } } catch (_: Exception) {}
+        writePendingProfileIfAny(firebaseUser.uid)
+
+        var profile = fetchProfileFromFirestore(firebaseUser.uid)
+        // A profile that is already there but still has no @username (the one automatic claim
+        // at an earlier first login failed): try again now. Only for a profile that already
+        // existed - the "create it" branch just below makes its own claim attempt.
+        val existingProfile = profile
+        if (existingProfile != null && existingProfile.username.isBlank()) {
+            val claimed = claimMissingUsername(firebaseUser.uid, trimmedEmail, existingProfile.fullName)
+            if (claimed.isNotBlank()) profile = existingProfile.copy(username = claimed)
+        }
+        if (profile == null) {
+            val currentRoomUser = repository.currentUser.firstOrNull()
+            // firebaseUser.displayName is a Firebase Auth user-record field, settable by
+            // anyone signed in as that uid via the SDK's own updateProfile() - Firestore rules
+            // don't touch it at all, so it could carry a reserved/impersonation name into this
+            // brand-new profile doc otherwise. Fall through to the next option exactly like an
+            // already-blank value does. Found by an account-takeover audit.
+            val displayName = firebaseUser.displayName?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
+                ?: currentRoomUser?.displayName?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
+                ?: trimmedEmail.substringBefore("@").replace(".", " ")
+                    .replaceFirstChar { if (it.isLowerCase()) it.uppercase() else it.toString() }
+            val username = currentRoomUser?.username?.ifBlank { null }?.takeUnless { com.example.util.ReservedNames.hasReservedWord(it) }
+                ?: trimmedEmail.substringBefore("@").lowercase()
+
+            profile = UserProfile(
+                userId = firebaseUser.uid,
+                fullName = displayName,
+                username = username,
+                email = trimmedEmail,
+                profilePicUrl = currentRoomUser?.avatarUrl.orEmpty(),
+                createdAt = System.currentTimeMillis()
+            )
+            // Verified on another phone (or the first save failed): there is no profile on the server yet. Create it now,
+            // but ONLY when the server really says it does not exist (a failed read must never overwrite a real profile).
+            if (profileDocReallyMissing(firebaseUser.uid)) {
+                val wanted = profile.username.lowercase().replace(Regex("[^a-z0-9_.]"), "").take(20).padEnd(3, '0')
+                // Reserve the name on the server FIRST: a profile must never be created with a
+                // username nobody has actually claimed for this uid - firestore.rules now
+                // enforces this too (see ownsUsername()). auto=true adds digits if someone else
+                // took it a moment ago, so this practically never fails outright. Security audit
+                // (2026-11-25): username ownership & duplicate-username fix.
+                val claim = try {
+                    repository.claimUsername(wanted, auto = true)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+                val confirmedUsername = claim.getOrNull()
+                profile = profile.copy(username = confirmedUsername.orEmpty())
+                try {
+                    val fields = mutableMapOf<String, Any>(
+                        "userId" to firebaseUser.uid, "fullName" to profile.fullName, "displayName" to profile.fullName,
+                        "createdAt" to System.currentTimeMillis()
+                    )
+                    // Only ever write the EXACT username the server just confirmed we own - never
+                    // the raw, unclaimed candidate. A failed claim still creates the profile (so
+                    // the person is not locked out of their own account), just without a username
+                    // yet; claimMissingUsername() tries again the next time the app opens or the
+                    // person logs in, or the person can set one from Edit Profile. (This comment
+                    // used to name ensureUsernameClaimed() as the retry - but that function
+                    // returns at once when the username is blank, so in fact nothing ever retried.)
+                    if (!confirmedUsername.isNullOrBlank()) fields["username"] = confirmedUsername
+                    getFirebaseFirestore()?.collection(USERS_COLLECTION)?.document(firebaseUser.uid)?.set(
+                        fields, SetOptions.merge()
+                    )?.await()
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "Profile create notice: ${e.message}") }
+            }
+        }
+
+        try {
+            val base = repository.currentUser.firstOrNull()?.takeIf { it.id == firebaseUser.uid } ?: User(id = firebaseUser.uid)
+            val updatedUser = base.copy(
+                displayName = profile.fullName,
+                username = profile.username,
+                email = profile.email.ifBlank { trimmedEmail },
+                avatarUrl = profile.profilePicUrl.ifBlank { base.avatarUrl },
+                coverUrl = profile.coverUrl.ifBlank { base.coverUrl },
+                bio = profile.bio.ifBlank { base.bio }
+            )
+            repository.updateCurrentUser(updatedUser)
+        } catch (e: Exception) {
+            Log.w(TAG, "Room sync notice: ${e.message}")
+        }
+
+        try {
+            val prefs = getApplication<Application>().getSharedPreferences("salog_auth_prefs", android.content.Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString("authenticated_user_id", firebaseUser.uid)
+                .putString("authenticated_username", profile.username)
+                .putString("authenticated_email", profile.email)
+                .putString("authenticated_display_name", profile.fullName)
+                .putString("authenticated_avatar", profile.profilePicUrl)
+                .putLong("authenticated_created_at", profile.createdAt)
+                .putBoolean("user_has_signed_out", false)
+                .putBoolean("demo_mode_active", false)
+                .apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "Prefs login update notice: ${e.message}")
+        }
+
+        _userProfile.value = profile
+        _uiState.value = AuthUiState.Authenticated(
+            user = firebaseUser,
+            profile = profile
+        )
+    }
+
+    /**
+     * SIGNING IN WITH WHATSAPP (25 Dec 2026): the server proved the number through WhatsApp and gave a sign-in token
+     * (functions/index.js: /api/auth/whatsapp/finish). The rest is the same as after the password.
+     */
+    fun loginWithWhatsAppToken(token: String) {
+        if (token.isBlank()) return
+        _uiState.value = AuthUiState.Loading
+        viewModelScope.launch {
+            try {
+                val authInstance = getFirebaseAuth()
+                    ?: throw IllegalStateException("Sign-in service is temporarily unavailable. Please retry.")
+                val result = withTimeout(NETWORK_TIMEOUT_MS) { authInstance.signInWithCustomToken(token).await() }
+                val user = result.user ?: throw IllegalStateException("Login succeeded but no user session was returned.")
+                // the server and the rules want a token that says the e-mail is verified: check it says so before going on
+                val claims = try { withTimeoutOrNull(8000L) { user.getIdToken(true).await() }?.claims } catch (_: Exception) { null }
+                if (claims?.get("email_verified") != true) {
+                    try { authInstance.signOut() } catch (_: Throwable) {}
+                    _uiState.value = AuthUiState.Error("Could not sign you in with WhatsApp. Log in with your email and password.")
+                    return@launch
+                }
+                completeSignIn(authInstance, user, user.email.orEmpty())
+            } catch (e: Exception) {
+                Log.e(TAG, "WhatsApp login failed: ${e.message}", e)
+                _uiState.value = AuthUiState.Error(formatErrorMessage(e, "Login failed"))
+            }
+        }
+    }
+
+    /** The server's answer to a call made before anyone is signed in (signing in with WhatsApp). */
+    suspend fun publicCall(path: String, body: org.json.JSONObject): Result<org.json.JSONObject> = repository.callPublicBackend(path, "POST", body)
 
 
     /** Writes the name/username chosen at sign-up to the real profile, once the email is verified -

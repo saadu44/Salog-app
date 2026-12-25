@@ -194,6 +194,40 @@ describe('users/{uid}/private/{doc} - blocking, addresses and the private profil
     await h.seed(env, { 'users/amina/private/blocks': { ids: ['x'] } });
     await assertSucceeds(getDoc(doc(h.stale(env, 'amina'), 'users/amina/private/blocks')));
   });
+
+  it('P-14 is refused: a sign-in with WhatsApp, however recent, does not change bank details - the password is asked first', async () => {
+    await h.seed(env, { 'users/amina/private/profile': Object.assign({ email: 'a@example.com' }, bank) });
+    const ref = doc(h.byWhatsApp(env, 'amina'), 'users/amina/private/profile');
+    await assertFails(setDoc(ref, { accountNumber: '9999999999' }, { merge: true }));
+    await assertFails(deleteDoc(ref));
+    await assertSucceeds(setDoc(ref, { giglStationId: 's3' }, { merge: true }));   // the rest as for any sign-in
+  });
+
+  it('P-15 is refused: no phone writes its own number or marks it proven - not at the first save, not later, not by removing the document that holds it', async () => {
+    await assertFails(setDoc(doc(h.fresh(env, 'amina'), 'users/amina/private/profile'), { email: 'a@example.com', phone: '08031234567' }, { merge: true }));
+    await h.seed(env, { 'users/amina/private/profile': { email: 'a@example.com', phone: '08031234567' } });
+    const ref = doc(h.fresh(env, 'amina'), 'users/amina/private/profile');
+    await assertFails(setDoc(ref, { phoneVerified: true }, { merge: true }));
+    await assertFails(setDoc(ref, { phone: '08099999999' }, { merge: true }));
+    await assertFails(updateDoc(ref, { phone: deleteField() }));
+    await assertFails(deleteDoc(ref));
+    await assertSucceeds(setDoc(ref, { email: 'a@example.com', phone: '08031234567', giglStationId: 's1' }, { merge: true }));   // the same number sent again changes nothing
+  });
+
+  it('P-17 still works: a delivery address, with its own phone, is saved and removed as before', async () => {
+    const ref = doc(h.stale(env, 'amina'), 'users/amina/private/address_a9');
+    await assertSucceeds(setDoc(ref, { contactName: 'Amina', phone: '08031234567', street: '1 Zoo Road', city: 'Kano', state: 'Kano' }));
+    await assertSucceeds(setDoc(ref, { phone: '08099999999' }, { merge: true }));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('P-16 is refused: the proven numbers and the codes waiting for them are the server\'s alone', async () => {
+    await h.seed(env, { 'phone_owners/+2348031234567': { uid: 'amina' }, 'phone_checks/123456': { uid: 'amina', kind: 'verify' } });
+    for (const p of ['phone_owners/+2348031234567', 'phone_checks/123456']) {
+      await assertFails(getDoc(doc(h.fresh(env, 'amina'), p)));
+      await assertFails(setDoc(doc(h.fresh(env, 'amina'), p), { uid: 'amina' }));
+    }
+  });
 });
 
 describe('users/{uid}/followers - not across a block', () => {

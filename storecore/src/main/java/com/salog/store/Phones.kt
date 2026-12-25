@@ -87,6 +87,17 @@ object Phones {
         if (util.isValidNumber(n) && util.getNumberType(n) in ANSWERS) util.format(n, PhoneNumberFormat.E164) else ""
     } catch (e: NumberParseException) { "" } catch (e: Exception) { "" }
 
+    /**
+     * A number as it is being typed, grouped as its country writes it ("08031234567" → "0803 123 4567"), as the big
+     * apps do while one types (libphonenumber's AsYouTypeFormatter). Only its digits count; what is not one yet stays.
+     */
+    fun asTyped(region: String, typed: String): String = try {
+        val f = util.getAsYouTypeFormatter(region.uppercase())
+        var out = ""
+        for (c in typed) if (c.isDigit()) out = f.inputDigit(c)
+        if (out.isEmpty()) typed else out
+    } catch (e: Exception) { typed }
+
     /** The country a number written with + is from ("+447700900123" → "GB"); "" when that is not known. */
     fun regionOf(typed: String): String = try {
         val t = typed.trim().let { if (it.startsWith("00")) "+" + it.drop(2) else it }
