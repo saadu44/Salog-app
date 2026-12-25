@@ -47,7 +47,7 @@ class PhonesTest {
         assertEquals("08031234567", shown.filter { it.isDigit() })
         assertEquals("+2348031234567", Phones.full(shown, "NG"))
         assertEquals("", Phones.asTyped("NG", ""))
-        assertEquals("+447700900123", Phones.full(Phones.asTyped("GB", "07700900123"), "GB"))
+        assertEquals("+447400123456", Phones.full(Phones.asTyped("GB", "07400123456"), "GB"))   // (07700 900... is kept for films: no one's number)
     }
 
     @Test fun `a number written with its own code is that country's`() {

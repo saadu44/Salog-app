@@ -299,7 +299,7 @@ class SalogScreensTest {
     @Test fun phoneSettingsConfirmed() = screen("phone-confirmed") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = true, whatsapp = true), note = "Your number is confirmed.") }
     @Test fun phoneSettingsWaiting() = screen("phone-waiting", lang = "ha") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true), waiting = true) }
     @Test fun phoneSettingsHausa() = screen("phone-ha", lang = "ha") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true)) }
-    @Test fun phoneSettingsArabic() = screen("phone-ar", lang = "ar") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("+447700900123", verified = true, whatsapp = true)) }
+    @Test fun phoneSettingsArabic() = screen("phone-ar", lang = "ar") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("+447400123456", verified = true, whatsapp = true)) }
     @Test fun phoneSettingsYoruba() = screen("phone-yo", lang = "yo") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = false)) }
     @Test fun phoneSettingsIgbo() = screen("phone-ig", lang = "ig") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("08031234567", verified = false, whatsapp = true)) }
     @Test fun phoneSettingsFrench() = screen("phone-fr", lang = "fr") { com.example.ui.profile.PhoneSettingsBody(com.example.ui.profile.PhoneState("", whatsapp = true)) }
